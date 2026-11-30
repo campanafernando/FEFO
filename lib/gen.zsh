@@ -549,7 +549,9 @@ _fefo_gen_mcp_json() {
           for epair in "${(@f)${FEFO_M_ENV[$s]:-}}"; do
             [[ -z $epair ]] && continue
             [[ -n $envjson ]] && envjson+=','
-            envjson+=$(_fefo_json "${epair%%=*}"):$(_fefo_json "${epair#*=}")
+            local ek=${epair%%=*} ev=${epair#*=}
+            ev="${ev//\{env:/\${}"   # Claude expands ${VAR}, not {env:VAR}
+            envjson+=$(_fefo_json "$ek"):$(_fefo_json "$ev")
           done
           local extra=''
           [[ -n $envjson ]] && extra=', "env":{'"$envjson"'}'

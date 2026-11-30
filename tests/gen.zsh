@@ -223,7 +223,7 @@ claude on
 repo api ../api role=backend stack=django
 mcp pg1 local env=PG_URL=postgres://u:p@h/db -- npx -y pg
 mcp pg2 local -- npx -y pg2
-mcp pg3 local env=DEBUG=1 timeout=30000 -- npx -y pg3
+mcp pg3 local env=DEBUG=1 env=TOKEN={env:MCP_TOKEN} timeout=30000 -- npx -y pg3
 mcp plane remote https://plane.example/mcp oauth=off timeout=5000
 mcp filesrv remote https://x.example/mcp header="Authorization=Bearer {file:/run/secrets/t}"
 mcp envsrv remote https://y.example/mcp header="Authorization=Bearer {env:TOKEN}"
@@ -247,6 +247,8 @@ t "mcp.json warns once for file server" '[[ $(print -r -- "$out" | grep -c "^fef
 t "mcp.json env header rewritten" 'grep -Fq "Bearer \${TOKEN}" .mcp.json'
 t "mcp.json no {file:}" '! grep -q "{file:" .mcp.json'
 t "mcp.json local env" 'grep -Fq "\"env\":{\"PG_URL\":\"postgres://u:p@h/db\"}" .mcp.json'
+t "mcp.json env {env:} becomes \${VAR}" 'grep -Fq "\"TOKEN\":\"\${MCP_TOKEN}\"" .mcp.json'
+t "mcp.json env has no {env:}" '! grep -q "{env:" .mcp.json'
 snap "$ws" > "$tmp/snap_mcp"
 fefo sync >/dev/null 2>&1
 t "mcp sync idempotent" 'snap "$ws" | cmp -s - "$tmp/snap_mcp"'
