@@ -1,11 +1,13 @@
 emulate -L zsh
 setopt local_options extended_glob no_unset pipe_fail typeset_silent
 
-_fefo_info() { print -r -- "$*"; }
-
 _fefo_warn() { print -r -- "fefo: warning: $*" >&2; }
 
 _fefo_die() { print -r -- "fefo: $*" >&2; return 1; }
+
+_fefo_workspace_pointer() {
+  print -r -- "${XDG_CONFIG_HOME:-$HOME/.config}/fefo/workspace"
+}
 
 _fefo_root() {
   emulate -L zsh
@@ -25,6 +27,22 @@ _fefo_root() {
   if [[ -f /.fefo/workspace.zsh ]]; then
     print -r -- /
     return 0
+  fi
+  local ws=${FEFO_WORKSPACE:-}
+  if [[ -n $ws && -f $ws/.fefo/workspace.zsh ]]; then
+    print -r -- "${ws:A}"
+    return 0
+  fi
+  local ptr
+  ptr=$(_fefo_workspace_pointer)
+  if [[ -f $ptr ]]; then
+    local pw
+    pw=$(<$ptr)
+    pw=${pw%%$'\n'*}
+    if [[ -n $pw && -f ${pw:A}/.fefo/workspace.zsh ]]; then
+      print -r -- "${pw:A}"
+      return 0
+    fi
   fi
   return 1
 }
@@ -128,29 +146,8 @@ _fefo_relpath() {
 _fefo_version_ge() {
   emulate -L zsh
   setopt local_options extended_glob no_unset pipe_fail typeset_silent
-  local a=${1#v}
-  local b=${2#v}
-  local -a ap bp
-  ap=(${(s:.:)a})
-  bp=(${(s:.:)b})
-  local n=${#ap}
-  (( ${#bp} > n )) && n=${#bp}
-  local i
-  for ((i=1;i<=n;i++)); do
-    local x=${ap[i]:-0}
-    local y=${bp[i]:-0}
-    x=${x//[^0-9]/}
-    y=${y//[^0-9]/}
-    [[ -z $x ]] && x=0
-    [[ -z $y ]] && y=0
-    if (( 10#$x > 10#$y )); then
-      return 0
-    fi
-    if (( 10#$x < 10#$y )); then
-      return 1
-    fi
-  done
-  return 0
+  autoload -Uz is-at-least
+  is-at-least "${2#v}" "${1#v}"
 }
 
 _fefo_slug() {
@@ -165,19 +162,4 @@ _fefo_slug() {
   s=${s%-}
   [[ -z $s ]] && s=repo
   print -r -- "$s"
-}
-
-_fefo_confirm() {
-  emulate -L zsh
-  setopt local_options extended_glob no_unset pipe_fail typeset_silent
-  if [[ ${FEFO_YES:-0} == 1 ]]; then
-    return 0
-  fi
-  if [[ ! -t 0 ]]; then
-    return 1
-  fi
-  local ans
-  print -rn -- "$1 [y/N] "
-  read -r ans || return 1
-  [[ $ans == [yY]* ]]
 }

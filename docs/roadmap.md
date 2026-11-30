@@ -2,22 +2,29 @@
 
 ## Shipped
 
-- zsh-only CLI (`fefo`) with manifest DSL `.fefo/workspace.zsh`.
-- OpenCode-first: single `opencode.json`; basic Claude Code support.
-- Generated per-repo code vaults (`fefo vault`, vault-first + scoped grep;
-  `--changed` session-start refresh; gitignored `docs/vault/<slug>-vault/`).
-- FEFO graph (`docs/vault/graph.json`, `fefo graph --query <term>`) over code
-  vaults and hand-written notes; plain-markdown knowledge vault.
-- Default or AI-scoped agents; `vault-search` skill.
-- `fefo handoff` protocol.
+- Thin CLI surface: user commands `init`, `update`, `doctor`, `graph`; agent
+  commands `vault`, `graph --query`, `handoff`, `sync`.
+- Manifest DSL `.fefo/workspace.zsh`: `refresh`, `free`, repo attrs `parent=`,
+  `ref=`, `free=`, comments, secret-header guard.
+- Two-layer knowledge base: business notes plus code vaults built from a
+  tracked ref (`ref@sha7`, `.stamp`, `graph.tsv` records).
+- FEFO graph over both layers: `graph.json` + `graph.tsv`,
+  `fefo graph --query` (ranked, cap 20) and the local viewer.
+- Federation layer via `OPENCODE_CONFIG` (`.fefo/federation.json`,
+  `.fefo/FEDERATION.md`), exported by `share/fefo.zsh` from the workspace
+  pointer.
+- Refresh: `fefo vault --changed` at session start and the `fefo-refresh`
+  automation created by the orchestrator.
+- Default agent set copy, `vault-search` skill, `fefo handoff` protocol.
+- Installer with `--update`; cmg/bng/doit helpers ship too.
 
 ## In progress
 
-- Test suite.
-- `fefo agents --ai` non-interactive OpenCode job.
-- Vault graph viewer polish.
+- `fefo init` prompt coverage: tests exercise `--yes` and non-TTY defaults, not
+  every interactive answer path.
+- Viewer: template JS is syntax-checked; a headless render test is pending.
 
 ## Planned
 
-- Automatic OpenCode update process with the same version gate.
+- Automatic OpenCode upgrade behind the existing version check.
 - Optional semantic search over the vault.

@@ -1,7 +1,7 @@
 # Orchestration workflow
 
-FEFO is a method, not a tool. `AGENTS.md` carries it; this file distils the
-mechanics seen across sessions.
+FEFO is a method, not a tool. The generated `AGENTS.md` carries it; this file
+distils the mechanics seen across sessions.
 
 ## Start prompt anatomy
 
@@ -19,12 +19,12 @@ Quote the rules verbatim into subagent briefs so they survive compaction.
 ## Session start
 
 1. Fetch the repos you will touch: `git -C <repo> fetch --quiet`.
-2. Refresh the code vaults and graph: `fefo vault --changed` (instant when
-   nothing moved).
+2. Refresh the knowledge base: `fefo vault --changed` (instant when nothing
+   moved).
 3. Navigate with `fefo graph --query <term>` (`kind | label | path:line`), then
-   read vault-first + scoped grep: open the repo's
-   `docs/vault/<slug>-vault/00-INDEX.md`, follow the module note, use
-   `path:line`, verify usages with `git grep` inside the listed files.
+   open the note or the repo's `docs/vault/<slug>-vault/00-INDEX.md`, follow the
+   module note, use `path:line`, and verify usages with `git grep` inside the
+   listed files.
 
 ## Lanes
 
@@ -37,6 +37,8 @@ no two lanes touch the same file. Types:
 
 A lane writes `<lane>/report.md` then an empty `<lane>/DONE`. Implementation
 lanes also get a `CONTRACT.md`: owned files, files not to touch, checks to run.
+Subagents never commit, push, merge, or deploy unless their lane owns that step
+and the user authorized it.
 
 ## Handoff layout
 
@@ -48,9 +50,10 @@ lanes also get a `CONTRACT.md`: owned files, files not to touch, checks to run.
 └── <lane>/DONE
 ```
 
-`fefo handoff <task> <lane>...` creates it (mode 700) and prints the path.
-Keep decisions and status in `README.md` so a compacted or new session resumes
-from it.
+`fefo handoff <task> <lane>...` creates it (mode 700) and prints the path;
+`fefo handoff <task> --status` lists the lanes and which are done. Keep
+decisions and status in `README.md` so a compacted or new session resumes from
+it.
 
 ## Lane prompt
 
@@ -63,40 +66,51 @@ report.
 
 Launch independent lanes in one message; do not poll — results arrive on their
 own. Cap heavy lanes (builds, test suites, browsers) at the configured
-`parallel` (default 4). Research lanes can be more numerous. Resume a stopped
-subagent by its session id: "Continue exactly where you stopped (same
-instructions)". Never redo finished work.
+`parallel` (default 4). Research lanes can be more numerous.
 
-## Fallback ladder
+- At most 3 lanes per free model per wave, spread over at least 2 free models.
+- Run a one-line liveness probe before a wave on a model unused for an hour.
+- A lane with no progress for 10 minutes is hung: `opencode api session.get
+  --param sessionID=<id>` (check `time.updated`), then `opencode api
+  session.interrupt --param sessionID=<id>`, then resume.
+- Resume a stopped subagent by its session id: "Continue exactly where you
+  stopped (same instructions)". Never redo finished work.
 
-When a subagent fails on a usage limit, rate limit, provider error, or
+## Model policy
+
+The manifest's `subagents` line decides the policy; `free on|zdr|off` decides
+which free models are allowed (default `zdr`: zero retention / no training
+only; `on`: any free model; `off`: none). A repo's `free=` overrides for lanes
+touching it.
+
+- **cheap**: at dispatch pick the strongest allowed free model and pin it on
+  every subagent call; highest available variant (`#max` › `#xhigh` › `#high`).
+- **default**: pin the configured model on every subagent call.
+
+When a subagent fails on a usage limit, rate limit, provider error, or an
 unavailable model, resume the same session on the next model:
 
 1. same model on the sibling provider (`opencode/` vs `opencode-go/`);
-2. strongest other free model;
-3. the configured fallback (or your own model, with a note to the user).
+2. next allowed free model;
+3. the configured `fallback` rung (`auto` = your own model).
 
-Tell the user when you fall back to a paid model or to your own. Treat 429 with
-sleep + retry. Keep a model ladder of the two strongest free models behind the
-pinned one.
+After two limit/unavailable errors in one wave, move every remaining lane of
+that wave to the fallback. Tell the user when a paid model or your own model is
+used.
 
 ## When subagents stall or hit limits
 
-Model ladder: same model on the sibling provider (`opencode/` ↔
-`opencode-go/`), next strong free model, configured fallback, your own model.
-Free-tier limits apply per provider.
-
 A follow-up with another model sent while a turn is hung only queues behind it
-(session inbox). First interrupt the hung turn:
-`opencode api session.interrupt --param sessionID=<id>` (add
-`--param resume=true` to run queued input right away). Then resume the same
-session on the next model: "Continue exactly where you stopped".
+(session inbox). First interrupt the hung turn: `opencode api session.interrupt
+--param sessionID=<id>` (add `--param resume=true` to run queued input right
+away). Then resume the same session on the next model: "Continue exactly where
+you stopped".
 
 A session with corrupted history (invalid request on resume) is restarted
 fresh: "review what exists, then finish".
 
-Weak free models can leak chat-template tokens into files. Before
-integrating, grep outputs: `grep -rn '<[|]'`.
+Weak free models can leak chat-template tokens into files. Before integrating,
+grep outputs: `grep -rn '<[|]'`.
 
 ## Verification
 
@@ -113,10 +127,12 @@ deploy and verify the backup by full restore plus count comparison.
 ## Long sessions
 
 - Keep decisions and status in the handoff `README.md`.
-- Refresh code vaults and the graph first: `fefo vault --changed`; re-run
-  `fefo vault` after edits.
-- For sessions of several hours, offer an OpenCode automation (shell, every
-  30 minutes) running `fefo vault --changed`.
+- Start with `fefo vault --changed`; the `fefo-refresh` automation keeps the
+  code vaults and the graph following moved refs while you work.
+- Create that automation once per workspace from the generated method block:
+  name `fefo-refresh`, every `<refresh>`, shell `"<abs fefo>" vault --fetch
+  --changed`, run in the workspace; the user approves it in OpenCode Desktop →
+  Automations.
 - Use worktrees under a stable path, never the main checkout when it has
   uncommitted owner work.
 - Run ponytail-review on integrated diffs before deploy.

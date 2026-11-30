@@ -16,6 +16,16 @@ if [[ "$1" == "models" ]]; then
   exit 0
 fi
 
+if [[ "$1" == "api" ]]; then
+  # doctor's refresh-automation check: fixture via FEFO_TEST_AUTOMATION, otherwise API failure
+  [[ -n "${FEFO_TEST_AUTOMATION_SLEEP:-}" ]] && sleep "$FEFO_TEST_AUTOMATION_SLEEP"
+  if [[ "${2:-}" == "experimental.automation.list" && -n "${FEFO_TEST_AUTOMATION:-}" ]]; then
+    print -r -- "$FEFO_TEST_AUTOMATION"
+    exit 0
+  fi
+  exit 1
+fi
+
 if [[ "$1" == "plugin" && "${2:-}" == "list" ]]; then
   print "ponytail @dietrichgebert/ponytail"
   exit 0

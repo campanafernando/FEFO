@@ -25,11 +25,13 @@ node_modules/
 /.fefo/workspace.zsh
 /.fefo/AGENTS.md
 /.fefo/README.md
+/.fefo/.vault.lock/
+/.fefo/federation.json
+/.fefo/FEDERATION.md
 /.opencode/bin/
 /docs/vault/federation.md
 /docs/vault/repos/*.md
 !/docs/vault/repos/README.md
 /docs/vault/*-vault/
 /docs/vault/graph.json
-.codegraph/
-*.codegraph.lock
+/docs/vault/graph.tsv

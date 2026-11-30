@@ -10,98 +10,286 @@
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);overflow:hidden}
 #wrap{display:flex;height:100vh}
-#side{width:300px;background:var(--panel);border-right:1px solid var(--border);padding:12px;overflow:auto;flex-shrink:0}
-#canvas{flex:1}
+#side{width:310px;background:var(--panel);border-right:1px solid var(--border);padding:12px;overflow:auto;flex-shrink:0}
+#canvas{flex:1 1 0;min-width:0;min-height:0;height:100%;width:0;display:block;touch-action:none;cursor:grab}
 h1{font-size:14px;margin:0 0 8px}
 input[type=search]{width:100%;padding:6px 8px;margin-bottom:8px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text)}
-.filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
-.filters label{font-size:12px;color:var(--muted);cursor:pointer}
-#info{font-size:12px;line-height:1.4}
-#info .path{font-family:ui-monospace,monospace;color:var(--accent);word-break:break-all}
-#info ul{margin:6px 0;padding-left:16px}
+#fit{padding:3px 10px;margin-bottom:8px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);cursor:pointer;font-size:12px}
+.filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.filters label{font-size:12px;cursor:pointer}
+.legend{font-size:11px;color:var(--muted);margin:2px 0 8px}
+.muted{color:var(--muted)}
+#notice{font-size:11px;color:#f59e0b;min-height:14px;margin-bottom:6px}
+#info{font-size:12px;line-height:1.45}
+#info .path,#info .id{font-family:ui-monospace,monospace;word-break:break-all}
+#info .path{color:var(--accent)}
+#info .id{color:var(--muted);font-size:11px}
+#info ul{margin:4px 0;padding-left:16px}
 #info li{margin:2px 0}
+#info .muted{color:var(--muted)}
 </style>
 </head>
 <body>
 <div id="wrap">
 <div id="side">
-<h1>know-graph</h1>
+<h1>know-graph <span class="muted" id="count"></span></h1>
 <input type="search" id="q" placeholder="search label/path">
+<button id="fit" type="button">fit</button>
+<div class="filters" id="layers"></div>
 <div class="filters" id="filters"></div>
+<div class="legend">about edges highlighted · dashed = layer crossing · drag to pan, wheel to zoom</div>
+<div id="notice"></div>
 <div id="info">Click a node.</div>
 </div>
 <canvas id="canvas"></canvas>
 </div>
 <script>
 const GRAPH = /*@@GRAPH@@*/;
-const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
-const kinds = ['file','heading','tag','concept','repo'];
-const color = {file:'#3b82f6',heading:'#10b981',tag:'#f59e0b',concept:'#a855f7',repo:'#ef4444'};
-const hiddenDefault = {heading:true};
-let filters = {};
-for (const k of kinds) filters[k] = !hiddenDefault[k];
-const nodes = GRAPH.nodes.map(n=>({id:n.id,kind:n.kind,label:n.label,path:n.path,line:n.line,x:0,y:0,vx:0,vy:0,visible:true}));
-const byId = new Map(nodes.map(n=>[n.id,n]));
-const edges = GRAPH.edges.map(e=>({s:e.s,t:e.t,kind:e.kind,line:e.line,a:byId.get(e.s),b:byId.get(e.t)})).filter(e=>e.a&&e.b);
-let W,H;
-function resize(){W=canvas.width=canvas.clientWidth;H=canvas.height=canvas.clientHeight;for(const n of nodes){if(!n.x&&!n.y){n.x=Math.random()*W;n.y=Math.random()*H;}}}
-window.addEventListener('resize',resize);resize();
-function updateVisible(){for(const n of nodes)n.visible=!!filters[n.kind];}
-updateVisible();
-// filters UI
-const fbox=document.getElementById('filters');
-for(const k of kinds){
-  const l=document.createElement('label');
-  const cb=document.createElement('input');
-  cb.type='checkbox';cb.checked=filters[k];
-  cb.addEventListener('change',()=>{filters[k]=cb.checked;updateVisible();});
-  l.appendChild(cb);l.appendChild(document.createTextNode(' '+k));
-  fbox.appendChild(l);
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const BASE_KINDS=['workspace','repo','module','note','contract','symbol','route','model','commit'];
+const KINDDEFAULT={workspace:1,repo:1,module:1,note:1,contract:1,symbol:0,route:0,model:0,commit:0};
+const COLORS={workspace:'#f472b6',repo:'#ef4444',module:'#3b82f6',note:'#22c55e',contract:'#eab308',symbol:'#a855f7',route:'#06b6d4',model:'#f97316',commit:'#94a3b8'};
+const EXTRA_COLORS=['#14b8a6','#8b5cf6','#e11d48','#84cc16','#0ea5e9','#d946ef'];
+const LABEL_KINDS=new Set(['repo','module','note','contract']);
+const MAXNODES=3000;
+const nodes=GRAPH.nodes.map(n=>({id:n.id,kind:n.kind,layer:n.layer||'business',label:n.label,path:n.path,line:n.line||0,type:n.type||'',x:0,y:0}));
+const byId=new Map(nodes.map(n=>[n.id,n]));
+const edges=GRAPH.edges.filter(e=>byId.has(e.s)&&byId.has(e.t)).map(e=>({s:e.s,t:e.t,kind:e.kind,a:byId.get(e.s),b:byId.get(e.t)}));
+const adj=new Map(nodes.map(n=>[n.id,[]]));
+for(const e of edges){adj.get(e.s).push({e:e,other:e.t});adj.get(e.t).push({e:e,other:e.s});}
+// kinds from data: known order first, then unknown kinds found in the graph
+const PRESENT=[...new Set(nodes.map(n=>n.kind))];
+const KINDS=BASE_KINDS.concat(PRESENT.filter(k=>!BASE_KINDS.includes(k)));
+const kindOrder=k=>{const i=KINDS.indexOf(k);return i<0?99:i;};
+const colorOf=k=>COLORS[k]||EXTRA_COLORS[Math.max(0,KINDS.indexOf(k))%EXTRA_COLORS.length];
+const kindOn={},layerOn={business:1,code:1};
+for(const k of KINDS)kindOn[k]=KINDDEFAULT[k]===undefined?1:!!KINDDEFAULT[k];
+
+// layout: workspace at the center, one ring cluster per slug; golden-angle spiral inside each
+const nodeCluster=nodes.map(n=>{const p=n.id.split(':');return p[0]==='ws'?'':(p[1]||'ws');});
+(function layout(){
+  const order=[];const size={};
+  for(const c of nodeCluster){if(!c)continue;if(!(c in size)){size[c]=0;order.push(c);}size[c]++;}
+  const spiralR=t=>12+5*Math.sqrt(t);
+  let maxLocal=0;
+  for(const c of order)maxLocal=Math.max(maxLocal,spiralR(size[c]));
+  const n=order.length;
+  const R=n>1?Math.max(maxLocal*1.7,n*maxLocal/Math.PI*1.05):0;
+  const pos={};
+  order.forEach((c,i)=>{const a=i/n*Math.PI*2;pos[c]={x:Math.cos(a)*R,y:Math.sin(a)*R};});
+  const seat={};
+  nodes.forEach((node,i)=>{
+    const c=nodeCluster[i];
+    const t=(seat[c]=(seat[c]||0)+1)-1;
+    const ang=t*2.399963;const r=c?spiralR(t):0;
+    const p=c?pos[c]:{x:0,y:0};
+    node.x=p.x+r*Math.cos(ang);node.y=p.y+r*Math.sin(ang);
+  });
+})();
+
+const canvas=document.getElementById('canvas');
+const ctx=canvas.getContext('2d');
+const info=document.getElementById('info');
+const notice=document.getElementById('notice');
+const countEl=document.getElementById('count');
+countEl.textContent=nodes.length+' nodes';
+let W=800,H=600,textColor='#94a3b8',bgColor='#f7f7f8';
+const view={x:400,y:300,k:1};
+let visList=[],visSet=new Set(),searchForced=new Set(),selected=null,hovered=null,pending=false;
+let term='',dragging=false,moved=0,lx=0,ly=0,userMoved=false,viewInit=false;
+
+function computeVisible(){
+  visList=[];visSet=new Set();
+  for(const n of nodes)if(searchForced.has(n.id)){visList.push(n);visSet.add(n.id);}
+  let capped=false;
+  for(const n of nodes){
+    if(visSet.has(n.id)||!layerOn[n.layer]||!kindOn[n.kind])continue;
+    if(visList.length>=MAXNODES){capped=true;break;}
+    visList.push(n);visSet.add(n.id);
+  }
+  notice.textContent=capped?'showing '+MAXNODES+' of '+nodes.length+' nodes — refine filters':'';
 }
-// search
-let term='';
-document.getElementById('q').addEventListener('input',e=>{term=e.target.value.toLowerCase();});
-let selected=null;
+
+function fitView(){
+  if(!visList.length){view.k=1;view.x=W/2;view.y=H/2;userMoved=false;return;}
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  for(const n of visList){
+    if(n.x<x0)x0=n.x;if(n.x>x1)x1=n.x;
+    if(n.y<y0)y0=n.y;if(n.y>y1)y1=n.y;
+  }
+  const bw=Math.max(x1-x0,20),bh=Math.max(y1-y0,20);
+  view.k=Math.max(0.02,Math.min(2,Math.min((W-80)/bw,(H-80)/bh)));
+  view.x=W/2-(x0+x1)/2*view.k;
+  view.y=H/2-(y0+y1)/2*view.k;
+  userMoved=false;
+}
+
+function refit(){if(!userMoved)fitView();}
+
+function resize(){
+  const dpr=window.devicePixelRatio||1;
+  W=canvas.clientWidth||800;H=canvas.clientHeight||600;
+  canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);
+  textColor=getComputedStyle(document.documentElement).getPropertyValue('--text').trim()||'#94a3b8';
+  bgColor=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()||'#f7f7f8';
+  if(!viewInit){fitView();viewInit=true;}
+  else if(!userMoved)fitView();
+  draw();
+}
+
+function draw(){
+  const dpr=window.devicePixelRatio||1;
+  const k=view.k;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W,H);
+  ctx.setTransform(dpr*k,0,0,dpr*k,dpr*view.x,dpr*view.y);
+  ctx.lineCap='round';
+  for(const e of edges){
+    if(!visSet.has(e.s)||!visSet.has(e.t))continue;
+    let c='rgba(148,163,184,0.28)',w=1,dash=[];
+    if(e.kind==='about'){c='#f97316';w=2;}
+    else if(e.a.layer!==e.b.layer){c='rgba(148,163,184,0.6)';w=1.2;dash=[4,4];}
+    ctx.strokeStyle=c;ctx.lineWidth=w/k;ctx.setLineDash(dash.map(x=>x/k));
+    ctx.beginPath();ctx.moveTo(e.a.x,e.a.y);ctx.lineTo(e.b.x,e.b.y);ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  for(const n of visList){
+    const isSel=selected===n;
+    ctx.beginPath();ctx.arc(n.x,n.y,(isSel?7:4)/k,0,Math.PI*2);
+    ctx.fillStyle=colorOf(n.kind);ctx.fill();
+    if(isSel){ctx.strokeStyle=textColor;ctx.lineWidth=2/k;ctx.stroke();}
+  }
+  drawLabels();
+}
+
+// labels are drawn in screen space: constant size, greedy overlap skip, repo labels first
+function drawLabels(){
+  const dpr=window.devicePixelRatio||1;
+  const prio=n=>n.kind==='repo'?0:n.kind==='note'?1:n.kind==='module'?2:3;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  const boxes=[];
+  const free=r=>!boxes.some(b=>!(r.x+r.w<b.x||b.x+b.w<r.x||r.y+r.h<b.y||b.y+b.h<r.y));
+  const items=visList.filter(n=>n!==selected&&n!==hovered&&LABEL_KINDS.has(n.kind)).sort((a,b)=>prio(a)-prio(b));
+  for(const n of items){
+    const bold=n.kind==='repo';
+    ctx.font=(bold?'bold ':'')+(bold?11:10)+'px system-ui';
+    const w=ctx.measureText(n.label).width,h=bold?13:12;
+    const sx=n.x*view.k+view.x,sy=n.y*view.k+view.y;
+    let x=sx+6,y=sy-5;
+    if(x+w>W-4)x=sx-6-w;
+    if(y-h<2)y=sy+h+3;
+    const r={x:x-1,y:y-h,w:w+2,h:h+2};
+    if(!free(r))continue;
+    boxes.push(r);
+    ctx.fillStyle=bgColor;ctx.globalAlpha=0.75;
+    ctx.fillRect(r.x,r.y,r.w,r.h);
+    ctx.globalAlpha=1;
+    ctx.fillStyle=textColor;
+    ctx.fillText(n.label,x,y);
+  }
+  for(const n of [selected,hovered]){
+    if(!n||!visSet.has(n.id))continue;
+    ctx.font='bold 11px system-ui';
+    const w=ctx.measureText(n.label).width;
+    let x=n.x*view.k+view.x+6,y=n.y*view.k+view.y-5;
+    if(x+w>W-4)x=n.x*view.k+view.x-6-w;
+    if(y-13<2)y=n.y*view.k+view.y+16;
+    ctx.fillStyle=colorOf(n.kind);
+    ctx.fillText(n.label,x,y);
+  }
+}
+
+function drawSoon(){if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;draw();});}
+
+function centerOn(n){view.x=W/2-n.x*view.k;view.y=H/2-n.y*view.k;}
+
+function showInfo(n){
+  const nb=adj.get(n.id)||[];
+  const shown=nb.slice(0,60).map(x=>{const o=byId.get(x.other);return '<li>'+esc(o.label)+' <span class="muted">'+esc(o.kind)+' · '+esc(x.e.kind)+'</span></li>';}).join('');
+  info.innerHTML='<div>'+esc(n.kind)+' · '+esc(n.layer)+(n.type?' · '+esc(n.type):'')+'</div>'+
+    '<div><b>'+esc(n.label)+'</b></div>'+
+    '<div class="path">'+esc(n.path||'')+(n.line?':'+n.line:'')+'</div>'+
+    '<div class="id">'+esc(n.id)+'</div>'+
+    '<div>neighbors ('+nb.length+'):</div><ul>'+shown+'</ul>'+(nb.length>60?'<div class="muted">+'+(nb.length-60)+' more</div>':'');
+}
+
+function runSearch(){
+  term=document.getElementById('q').value.trim().toLowerCase();
+  searchForced=new Set();
+  if(!term){selected=null;info.textContent='Click a node.';computeVisible();refit();drawSoon();return;}
+  let best=null,bestRank=4;
+  for(const n of nodes){
+    const l=n.label.toLowerCase(),p=(n.path||'').toLowerCase();
+    let r=4;
+    if(l===term)r=0;else if(l.startsWith(term))r=1;else if(l.includes(term))r=2;else if(p.includes(term))r=3;
+    if(r<bestRank||(r===bestRank&&best&&kindOrder(n.kind)<kindOrder(best.kind))){best=n;bestRank=r;}
+  }
+  if(!best){selected=null;info.textContent='no match for "'+term+'"';computeVisible();refit();drawSoon();return;}
+  selected=best;
+  searchForced.add(best.id);
+  for(const x of (adj.get(best.id)||[]).slice(0,600))searchForced.add(x.other);
+  if(view.k<0.25)view.k=0.5;
+  centerOn(best);computeVisible();drawSoon();showInfo(best);
+}
+
+function hitTest(mx,my){
+  const wx=(mx-view.x)/view.k,wy=(my-view.y)/view.k;
+  let best=null,bd=18/view.k;
+  for(const n of visList){const d=Math.hypot(n.x-wx,n.y-wy);if(d<bd){bd=d;best=n;}}
+  return best;
+}
+
+canvas.addEventListener('pointerdown',e=>{dragging=true;moved=0;lx=e.clientX;ly=e.clientY;canvas.setPointerCapture(e.pointerId);canvas.style.cursor='grabbing';});
+canvas.addEventListener('pointermove',e=>{
+  if(!dragging){
+    const r=canvas.getBoundingClientRect();
+    const n=hitTest(e.clientX-r.left,e.clientY-r.top);
+    if(n!==hovered){hovered=n;drawSoon();}
+    return;
+  }
+  const dx=e.clientX-lx,dy=e.clientY-ly;moved+=Math.abs(dx)+Math.abs(dy);
+  if(moved>4)userMoved=true;
+  view.x+=dx;view.y+=dy;lx=e.clientX;ly=e.clientY;drawSoon();
+});
+canvas.addEventListener('pointerleave',()=>{hovered=null;drawSoon();});
+canvas.addEventListener('pointerup',()=>{dragging=false;canvas.style.cursor='grab';});
 canvas.addEventListener('click',e=>{
+  if(moved>4)return;
+  const r=canvas.getBoundingClientRect();
+  const n=hitTest(e.clientX-r.left,e.clientY-r.top);
+  selected=n;
+  if(n)showInfo(n);else info.textContent='Click a node.';
+  drawSoon();
+});
+canvas.addEventListener('wheel',e=>{
+  e.preventDefault();
+  userMoved=true;
   const r=canvas.getBoundingClientRect();
   const mx=e.clientX-r.left,my=e.clientY-r.top;
-  let best=null,bd=18;
-  for(const n of nodes){if(!n.visible)continue;const d=Math.hypot(n.x-mx,n.y-my);if(d<bd){bd=d;best=n;}}
-  selected=best;
-  const info=document.getElementById('info');
-  if(!best){info.textContent='Click a node.';return;}
-  const neigh=edges.filter(ed=>ed.a===best||ed.b===best).map(ed=>{const o=ed.a===best?ed.b:ed.a;return o.label+' ('+ed.kind+')';});
-  info.innerHTML='<div class="path">'+esc(best.path)+(best.line?':'+best.line:'')+'</div><div>'+best.kind+' · '+esc(best.label)+'</div><div>neighbors:</div><ul>'+neigh.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';
-});
-const k=Math.sqrt((W*H)/Math.max(nodes.length,1));
-function tick(){
-  for(let i=0;i<nodes.length;i++){
-    const a=nodes[i];if(!a.visible)continue;
-    for(let j=i+1;j<nodes.length;j++){
-      const b=nodes[j];if(!b.visible)continue;
-      let dx=a.x-b.x,dy=a.y-b.y,d=Math.hypot(dx,dy)||1;
-      let f=(k*k)/d;
-      a.vx+=dx/d*f;a.vy+=dy/d*f;
-      b.vx-=dx/d*f;b.vy-=dy/d*f;
-    }
-  }
-  for(const e of edges){const a=e.a,b=e.b;if(!a.visible||!b.visible)continue;let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1;let f=(d*d)/k;a.vx+=dx/d*f;a.vy+=dy/d*f;b.vx-=dx/d*f;b.vy-=dy/d*f;}
-  for(const n of nodes){if(!n.visible)continue;n.vx+=(W/2-n.x)*0.01;n.vy+=(H/2-n.y)*0.01;n.vx*=0.85;n.vy*=0.85;n.x+=n.vx;n.y+=n.vy;n.x=Math.max(10,Math.min(W-10,n.x));n.y=Math.max(10,Math.min(H-10,n.y));}
-  draw();
-  requestAnimationFrame(tick);
+  const wx=(mx-view.x)/view.k,wy=(my-view.y)/view.k;
+  view.k=Math.max(0.02,Math.min(8,view.k*Math.exp(-e.deltaY*0.0015)));
+  view.x=mx-wx*view.k;view.y=my-wy*view.k;drawSoon();
+},{passive:false});
+document.getElementById('q').addEventListener('input',runSearch);
+document.getElementById('q').addEventListener('keydown',e=>{if(e.key==='Enter')runSearch();});
+document.getElementById('fit').addEventListener('click',()=>{userMoved=false;fitView();drawSoon();});
+
+const lbox=document.getElementById('layers');
+for(const l of ['business','code']){
+  const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!layerOn[l];
+  cb.addEventListener('change',()=>{layerOn[l]=cb.checked;computeVisible();refit();drawSoon();});
+  const lab=document.createElement('label');lab.appendChild(cb);lab.appendChild(document.createTextNode(' '+l));lbox.appendChild(lab);
 }
-function draw(){
-  ctx.clearRect(0,0,W,H);
-  ctx.lineWidth=1;
-  for(const e of edges){const a=e.a,b=e.b;if(!a.visible||!b.visible)continue;ctx.strokeStyle='rgba(120,120,120,0.35)';ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();}
-  for(const n of nodes){if(!n.visible)continue;const match=term&& (n.label.toLowerCase().includes(term)||n.path.toLowerCase().includes(term));ctx.beginPath();ctx.arc(n.x,n.y,match?7:5,0,Math.PI*2);ctx.fillStyle=color[n.kind]||'#888';ctx.fill();if(selected===n){ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();ctx.lineWidth=1;}if(match){ctx.strokeStyle=color[n.kind];ctx.lineWidth=2;ctx.stroke();ctx.lineWidth=1;}}
-  ctx.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--text')||'#000';
-  ctx.font='10px system-ui';
-  for(const n of nodes){if(!n.visible)continue;if(term&&!(n.label.toLowerCase().includes(term)||n.path.toLowerCase().includes(term)))continue;ctx.fillText(n.label,n.x+7,n.y+3);}
+const fbox=document.getElementById('filters');
+for(const k of KINDS){
+  const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!kindOn[k];
+  cb.addEventListener('change',()=>{kindOn[k]=cb.checked;computeVisible();refit();drawSoon();});
+  const lab=document.createElement('label');lab.style.color=colorOf(k);
+  lab.appendChild(cb);lab.appendChild(document.createTextNode(' '+k));fbox.appendChild(lab);
 }
-tick();
+window.addEventListener('resize',resize);
+computeVisible();
+resize();
 </script>
 </body>
 </html>

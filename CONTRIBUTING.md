@@ -1,28 +1,32 @@
 # Contributing
 
-FEFO is intentionally small and dependency-free. The CLI is zsh; the only
-non-zsh file is `lib/vault-graph.mjs`.
+FEFO is intentionally small and dependency-free. The CLI is zsh; git and
+OpenCode are the only external tools it calls.
 
 ## Change flow
 
 1. Change canonical sources:
-   - `lib/` for CLI behavior
-   - `templates/` for orchestrator-owned text
-   - `.opencode/agents/` for agents
+   - `bin/fefo` and `lib/` for CLI behavior
+   - `templates/` for text FEFO writes (root instructions, graph viewer, MCP launchers)
+   - `.opencode/agents/` for the default agent set
    - `.agents/skills/` for skills
+   - `install.sh`, `install.zsh`, `share/fefo.zsh` for install and shell helpers
    - `docs/` for documentation
-2. Run `zsh -n` on every changed `.zsh` file.
-3. Run the test suite:
+2. Run `zsh -n` on every changed `.sh`/`.zsh` file and `sh -n install.sh`.
+3. Run the test suites:
    ```sh
-   FEFO_SKIP_UPDATE_CHECK=1 zsh tests/fefo.zsh
+   export FEFO_SKIP_UPDATE_CHECK=1
+   for t in manifest gen vault graph install fefo; do zsh tests/$t.zsh; done
    ```
-4. Run the generator against a temporary workspace:
+4. Run the CLI against a temporary workspace (HOME and XDG isolated):
    ```sh
-   ./bin/fefo init --name Test --repo ../some-repo --no-index --yes
-   ./bin/fefo doctor
-   ./bin/fefo sync --check
+   ws=$(mktemp -d) && cd "$ws"
+   /path/to/FEFO/bin/fefo init --name Test --repo /path/to/some-repo --yes
+   /path/to/FEFO/bin/fefo doctor
+   /path/to/FEFO/bin/fefo sync --check
    ```
-5. Keep generated files in sync; never hand-edit a generated file.
+5. Check for leaked template tokens: `grep -rn '<[|]' lib bin templates tests`.
+6. Keep generated files in sync; never hand-edit a generated file.
 
 ## Portability rules
 
@@ -34,17 +38,25 @@ non-zsh file is `lib/vault-graph.mjs`.
 
 ## Adding an agent
 
-- One responsibility per agent. Frontmatter: `description`, `mode: subagent`, no
-  `model:` pin.
+- One responsibility per agent. Frontmatter: `description`,
+  `mode: subagent`, no `model:` pin.
 - Read-only agents deny `edit` and `shell` except a short allowlist.
-- Add the agent to `docs/architecture.md` and the routing table in
-  `templates/AGENTS.md`.
+- Put it in `.opencode/agents/<id>.md`; `fefo sync` copies missing agents into
+  a workspace (`agents default`).
 
 ## Adding a skill
 
 - Put it under `.agents/skills/<id>/SKILL.md`.
 - Use frontmatter `name` and `description`.
-- Keep it procedural and under one page.
+- Keep it procedural and under one page; `fefo sync` copies it into the
+  workspace.
+
+## Changing the graph or the vault
+
+- `lib/vault.zsh` writes `docs/vault/<slug>-vault/graph.tsv` records and the
+  code notes; `lib/graph.zsh` reads them plus the business notes.
+- Keep the record format in `docs/context.md` and the code in step: ids,
+  columns and edge kinds are the interface between the two files.
 
 ## Style
 

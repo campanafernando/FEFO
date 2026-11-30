@@ -1,6 +1,6 @@
 # FEFO source template
 #
 # This checkout is the generator and reference, not a generated workspace.
-# `fefo sync` keeps the bootstrap docs (AGENTS.md, docs/vault/00-INDEX.md and
-# the FEFO graph) intact here. A workspace created by `fefo build`
-# does not contain this file and gets the generated versions.
+# `fefo sync` keeps the bootstrap `AGENTS.md` and `docs/vault/00-INDEX.md`
+# intact here and writes the root instructions to `.fefo/AGENTS.md`.
+# A workspace created by `fefo init` does not contain this file.

@@ -10,51 +10,85 @@ Reason: less to maintain and install.
 ## OpenCode-first, basic Claude Code support
 
 OpenCode is the primary harness (model pinning, subagent policy). With
-`claude on` (default; `fefo init --no-claude` disables), `fefo sync` also writes
+`claude on` (default; question at `fefo init`), `fefo sync` also writes
 `CLAUDE.md`, `.mcp.json` and `.claude/skills/`. No Claude agents, commands,
-settings or hooks are generated. Requires OpenCode latest, minimum 2.4.2;
-`fefo doctor` warns when OpenCode is behind the latest release
-(`FEFO_SKIP_UPDATE_CHECK=1` skips the check for CI/offline).
+settings or hooks are generated.
+
+Minimum OpenCode 2.4.3: Desktop 2.4.3 is where the Automations view used by
+`fefo-refresh` lives. `fefo doctor` and `fefo update` warn when OpenCode is
+behind the latest release (`FEFO_SKIP_UPDATE_CHECK=1` skips the check for
+CI/offline).
 
 ## Method lives in AGENTS.md
 
 The orchestration method is generated into `AGENTS.md`, so any OpenCode session
-follows it with no FEFO agent, plugin or slash command. The manifest is
+follows it with no FEFO agent, plugin, mode or slash command. The manifest is
 `.fefo/workspace.zsh`, a line-oriented DSL that is never sourced.
 
-## Vault-first + scoped grep; FEFO graph
+## Two layers, one graph
 
-Read generated per-repo code vaults first (`fefo vault`,
-`docs/vault/<slug>-vault/00-INDEX.md` → module note → `path:line`), then
-verify usages with scoped `git grep` inside the listed files; never grep a
-whole repo before reading its index. Knowledge notes in `docs/vault/` are plain
-Markdown. `fefo vault --changed` refreshes vaults and `docs/vault/graph.json`
-at session start; both are generated and gitignored.
+Business notes are hand-written Markdown with frontmatter `type:` and
+`about:`; the code layer is generated from a tracked ref and never edited by
+hand. One zsh-built graph (`docs/vault/graph.json` + `graph.tsv`) indexes both.
+`fefo graph --query` searches it, `fefo graph` renders it locally with no CDN
+and no MCP server. The viewer stays part of the product: seeing clusters and
+layers answers questions the raw index cannot.
 
-FEFO owns one graph over all vault Markdown (code vaults plus hand-written
-notes), built in zsh and queried with `fefo graph --query <term>`. It is an
-index over the vault, never a replacement for it; no MCP server or external
-CLI. The browse MCP is opt-out per workspace (`browse off`). Automations are
-not generated: they are runtime state and a security decision.
+The code layer follows a ref, not the working tree: `ref=` → `origin/<ref>` (or
+the local branch) → `origin/develop` → `origin/HEAD` → `origin/main` →
+`origin/master` → `HEAD`, with `.stamp` = `<ref> <sha>`. Building reads only
+`<sha>` (`ls-tree`/`archive`/`grep`/`log`), so a refresh never checks out and
+never writes inside a repo; local or uncommitted work is checked with scoped
+`git grep`.
+
+## Federation via OPENCODE_CONFIG
+
+`share/fefo.zsh` exports `OPENCODE_CONFIG=<ws>/.fefo/federation.json` from the
+workspace pointer, so work inside any repo of the workspace picks up
+`.fefo/FEDERATION.md` (workspace knowledge base and safety) without FEFO
+writing inside the repo. The repo's own `AGENTS.md` wins inside it.
+
+## Refresh automation
+
+`fefo vault --changed` runs at session start. A periodic `refresh` value
+(default `30m`) makes the generated method ask the orchestrator to create one
+OpenCode automation `fefo-refresh` (shell, `vault --fetch --changed` in the
+workspace). FEFO renders the instruction, not the automation: runtime state
+belongs to OpenCode and the user approves it once. `refresh session` keeps only
+the session-start step; `refresh off` drops the block.
+
+## Model policy
+
+Mode `cheap` pins the strongest allowed free model per dispatch; `default`
+pins one configured model. `free on|zdr|off` decides the allowed set, default
+`zdr` (zero retention / no training). A repo's `free=` overrides for lanes
+touching it. Fallback is always on: sibling provider, next allowed free model,
+then the configured last rung (`fallback`, `auto` = own model). Waves use at
+most 3 lanes per free model over at least 2 free models. Variant is never
+asked; the highest is used.
+
+## Config merge order
+
+Lowest to highest: global `~/.config/opencode`, `OPENCODE_CONFIG`, project
+`opencode.json`/`opencode.jsonc`, `.opencode/opencode.json`/`opencode.jsonc`,
+managed `/etc/opencode`. FEFO writes only `opencode.json` and the federation
+file; personal overrides live in the user-owned files.
 
 ## Handoff root /var/tmp/fefo
 
 Handoffs live outside the repos at `/var/tmp/fefo/<ws-slug>/<task>` (mode 700)
 so lane reports never pollute Git.
 
-## Model modes and fallback
-
-`cheap` pins the strongest free model; `default` pins one chosen model. Fallback
-is always on: sibling provider, then the strongest other free model, then the
-owner's own model. Variant is never asked; the highest is used.
-
 ## Installation built in
 
 FEFO is the whitelabel; installation built in: `install.sh` + `install.zsh` +
-`share/fefo.zsh` in this repo, which downloads FEFO as a tarball and installs
-the CLI plus the cmg/bng/doit helpers.
+`share/fefo.zsh` in this repo download FEFO as a tarball and install the CLI
+plus the cmg/bng/doit helpers. `install.zsh --update` swaps `FEFO_HOME` in
+place and keeps `~/.config/fefo`. `fefo init` owns setup; the installer asks no
+model or agent questions.
 
-## Agents: default or AI
+## Agents: default set
 
-`fefo agents` installs the copied default set (offline) or AI-scoped agents.
-Only the `vault-search` skill ships.
+`fefo init` and `fefo sync` copy missing agents from `.opencode/agents/`
+(23 subagents, `mode: subagent`, no model pin) into the workspace. Only the
+`vault-search` skill ships. FEFO generates no AI-scoped agents.

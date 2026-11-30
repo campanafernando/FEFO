@@ -5,6 +5,8 @@ typeset -g FEFO_NAME=""
 typeset -g FEFO_MODE=cheap
 typeset -g FEFO_SUBMODEL=""
 typeset -g FEFO_FALLBACK=auto
+typeset -g FEFO_REFRESH=30m
+typeset -g FEFO_FREE=zdr
 typeset -g FEFO_PARALLEL=4
 typeset -g FEFO_HANDOFF_ENV=${FEFO_HANDOFF:-}  # caller override, survives manifest defaults
 typeset -g FEFO_HANDOFF=/var/tmp/fefo
@@ -12,11 +14,10 @@ typeset -g FEFO_BROWSE=1
 typeset -g FEFO_VAULT=1
 typeset -g FEFO_CLAUDE=1
 typeset -g FEFO_AGENTS=default
-typeset -g FEFO_AIMODEL=""
 typeset -g FEFO_MODEL=""
 typeset -ga FEFO_PLUGINS=()
 typeset -ga FEFO_REPOS=()
-typeset -gA FEFO_R_PATH FEFO_R_ROLE FEFO_R_STACK FEFO_R_VAULT FEFO_R_TEST FEFO_R_LINT FEFO_R_BUILD FEFO_R_RUN
+typeset -gA FEFO_R_PATH FEFO_R_ROLE FEFO_R_STACK FEFO_R_VAULT FEFO_R_TEST FEFO_R_LINT FEFO_R_BUILD FEFO_R_RUN FEFO_R_PARENT FEFO_R_REF FEFO_R_FREE
 typeset -ga FEFO_MCPS=()
 typeset -gA FEFO_M_TYPE FEFO_M_TARGET FEFO_M_HEADERS
 
@@ -27,13 +28,14 @@ _fefo_manifest_reset() {
   FEFO_MODE=cheap
   FEFO_SUBMODEL=""
   FEFO_FALLBACK=auto
+  FEFO_REFRESH=30m
+  FEFO_FREE=zdr
   FEFO_PARALLEL=4
   FEFO_HANDOFF=/var/tmp/fefo
   FEFO_BROWSE=1
   FEFO_VAULT=1
   FEFO_CLAUDE=1
   FEFO_AGENTS=default
-  FEFO_AIMODEL=""
   FEFO_MODEL=""
   FEFO_PLUGINS=()
   FEFO_REPOS=()
@@ -45,6 +47,9 @@ _fefo_manifest_reset() {
   FEFO_R_LINT=()
   FEFO_R_BUILD=()
   FEFO_R_RUN=()
+  FEFO_R_PARENT=()
+  FEFO_R_REF=()
+  FEFO_R_FREE=()
   FEFO_MCPS=()
   FEFO_M_TYPE=()
   FEFO_M_TARGET=()
@@ -60,6 +65,7 @@ _fefo_manifest_parse() {
   local line
   while IFS= read -r line || [[ -n $line ]]; do
     ((lineno++))
+    [[ $line == [[:space:]]#[#]* ]] && continue
     local -a words
     words=(${(z)line})
     (( ${#words} == 0 )) && continue
@@ -86,6 +92,16 @@ _fefo_manifest_parse() {
       fallback)
         FEFO_FALLBACK=${words[2]:-auto}
         ;;
+      refresh)
+        local rf=${words[2]:-}
+        [[ $rf == (off|session|<->m|<->h) ]] || { _fefo_die "$file:$lineno: bad refresh '$rf' (off|session|<N>m|<N>h)"; return 1; }
+        FEFO_REFRESH=$rf
+        ;;
+      free)
+        local fr=${words[2]:-}
+        [[ $fr == (on|zdr|off) ]] || { _fefo_die "$file:$lineno: bad free '$fr' (on|zdr|off)"; return 1; }
+        FEFO_FREE=$fr
+        ;;
       parallel)
         FEFO_PARALLEL=${words[2]:-4}
         ;;
@@ -98,7 +114,9 @@ _fefo_manifest_parse() {
       vault)
         [[ ${words[2]:-} == on ]] && FEFO_VAULT=1 || FEFO_VAULT=0
         ;;
-      codegraph) ;;  # shortcut: legacy manifests; FEFO owns the graph now
+      codegraph)
+        _fefo_die "$file:$lineno: unknown statement 'codegraph' (FEFO owns the graph; remove the line)"; return 1
+        ;;
       claude)
         [[ ${words[2]:-} == on ]] && FEFO_CLAUDE=1 || FEFO_CLAUDE=0
         ;;
@@ -106,7 +124,7 @@ _fefo_manifest_parse() {
         FEFO_AGENTS=${words[2]:-default}
         ;;
       ai-model)
-        FEFO_AIMODEL=${words[2]:-}
+        _fefo_die "$file:$lineno: unknown statement 'ai-model' (no AI indexing; remove the line)"; return 1
         ;;
       model)
         FEFO_MODEL=${words[2]:-}
@@ -127,6 +145,9 @@ _fefo_manifest_parse() {
         FEFO_R_LINT[$name]=""
         FEFO_R_BUILD[$name]=""
         FEFO_R_RUN[$name]=""
+        FEFO_R_PARENT[$name]=""
+        FEFO_R_REF[$name]=""
+        FEFO_R_FREE[$name]=""
         local i
         for ((i=4;i<=${#words};i++)); do
           local w=$words[i]
@@ -137,7 +158,15 @@ _fefo_manifest_parse() {
             role) FEFO_R_ROLE[$name]=$val ;;
             stack) FEFO_R_STACK[$name]=$val ;;
             vault) [[ $val == off ]] && FEFO_R_VAULT[$name]=0 || FEFO_R_VAULT[$name]=1 ;;
-            codegraph) ;;  # shortcut: legacy manifests; ignored
+            parent) FEFO_R_PARENT[$name]=$val ;;
+            ref) FEFO_R_REF[$name]=$val ;;
+            free)
+              [[ $val == (on|zdr|off) ]] || { _fefo_die "$file:$lineno: bad repo attr free='$val' (on|zdr|off)"; return 1; }
+              FEFO_R_FREE[$name]=$val
+              ;;
+            codegraph)
+              _fefo_die "$file:$lineno: unknown repo attr 'codegraph' (FEFO owns the graph; remove it)"; return 1
+              ;;
             test) FEFO_R_TEST[$name]=$val ;;
             lint) FEFO_R_LINT[$name]=$val ;;
             build) FEFO_R_BUILD[$name]=$val ;;
@@ -161,6 +190,10 @@ _fefo_manifest_parse() {
             local w=$words[i]
             if [[ $w == header=* ]]; then
               local hv=${w#header=}
+              local hk=${hv%%=*}
+              if [[ ${hk:l} == *auth* || ${hk:l} == *token* || ${hk:l} == *key* || ${hk:l} == *secret* || ${hk:l} == *cookie* || ${hk:l} == *pass* ]]; then
+                [[ $hv == *'{env:'* ]] || { _fefo_die "$file:$lineno: mcp header '$hk' looks secret; use {env:VAR}; secrets live in .env.mcp"; return 1; }
+              fi
               if [[ -z $headers ]]; then headers=$hv; else headers+=$'\n'$hv; fi
             fi
           done
@@ -198,17 +231,6 @@ _fefo_manifest_load() {
   _fefo_manifest_parse "$file"
 }
 
-_fefo_userconfig_load() {
-  emulate -L zsh
-  setopt local_options extended_glob no_unset pipe_fail typeset_silent
-  local file=${XDG_CONFIG_HOME:-$HOME/.config}/fefo/config.zsh
-  [[ -f $file ]] || return 0
-  # seed globals only; parse into a temp by resetting? We reset then parse, but that wipes workspace defaults already? 
-  # User config is loaded before manifest; reset defaults first.
-  _fefo_manifest_reset
-  _fefo_manifest_parse "$file"
-}
-
 _fefo_manifest_save() {
   emulate -L zsh
   setopt local_options extended_glob no_unset pipe_fail typeset_silent
@@ -231,13 +253,14 @@ _fefo_manifest_save() {
       print -r -- "subagents cheap"
     fi
     print -r -- "fallback ${(q-)FEFO_FALLBACK}"
+    print -r -- "refresh $FEFO_REFRESH"
+    print -r -- "free $FEFO_FREE"
     print -r -- "parallel $FEFO_PARALLEL"
     print -r -- "handoff ${(q-)FEFO_HANDOFF}"
     if (( FEFO_BROWSE )); then print -r -- "browse on"; else print -r -- "browse off"; fi
     if (( FEFO_VAULT )); then print -r -- "vault on"; else print -r -- "vault off"; fi
     if (( FEFO_CLAUDE )); then print -r -- "claude on"; else print -r -- "claude off"; fi
     print -r -- "agents $FEFO_AGENTS"
-    [[ -n $FEFO_AIMODEL ]] && print -r -- "ai-model ${(q-)FEFO_AIMODEL}"
     [[ -n $FEFO_MODEL ]] && print -r -- "model ${(q-)FEFO_MODEL}"
     local p
     for p in "${FEFO_PLUGINS[@]}"; do
@@ -252,6 +275,9 @@ _fefo_manifest_save() {
       [[ -n ${FEFO_R_LINT[$r]} ]] && rl+=" lint=${(q-)FEFO_R_LINT[$r]}"
       [[ -n ${FEFO_R_BUILD[$r]} ]] && rl+=" build=${(q-)FEFO_R_BUILD[$r]}"
       [[ -n ${FEFO_R_RUN[$r]} ]] && rl+=" run=${(q-)FEFO_R_RUN[$r]}"
+      [[ -n ${FEFO_R_PARENT[$r]:-} ]] && rl+=" parent=${(q-)FEFO_R_PARENT[$r]}"
+      [[ -n ${FEFO_R_REF[$r]:-} ]] && rl+=" ref=${(q-)FEFO_R_REF[$r]}"
+      [[ -n ${FEFO_R_FREE[$r]:-} ]] && rl+=" free=${(q-)FEFO_R_FREE[$r]}"
       print -r -- "$rl"
     done
     local m

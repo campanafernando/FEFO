@@ -2,22 +2,42 @@
 
 ## Unreleased
 
-- `fefo` zsh CLI: `init`, `add`, `remove`, `sync --check`, `status`, `vault`,
-  `doctor`, `mcp`, `model`, `handoff`, `graph`, `agents`.
-- Workspaces get the orchestration method in `AGENTS.md`, an `opencode.json`
-  with `browse`, vault notes, and basic Claude Code files (`CLAUDE.md`,
-  `.mcp.json`, `.claude/skills`).
-- Code vaults: `fefo vault [--changed] [NAME...]` generates per-repo
-  `docs/vault/<slug>-vault/` (00-INDEX, module notes, recent commits) and
-  `docs/vault/graph.json`, vault-first + scoped `git grep`, `fefo vault
-  --changed` at session start, both gen paths gitignored; run by `fefo init`.
-- FEFO graph: `fefo graph --query <term>` finds symbols, modules, routes,
-  commits and notes by label/path:line; `fefo graph` opens the local viewer.
-  One zsh-built graph over code vaults and hand-written notes; no MCP server.
-- Context docs: `docs/context.md`.
-- Subagent model modes: cheap (strongest free model) or default (one picked
-  model), always with automatic fallback.
-- Installation built in: one-liner `curl -fsSL https://raw.githubusercontent.com/campanafernando/FEFO/main/install.sh | sh`, flags `--dir/--ref/--cheap/--model/--fallback/--yes/--with-all/--uninstall/--from/--ai-agents/--default-agents`, helpers cmg/bng/doit, uninstall via install.sh.
-- OpenCode: latest, minimum 2.4.2. From 2.4.2: Esc returns an unsent message to
-  the composer (handy for long specs); web-fetch "Always allow" is per site;
-  automations keep running after a failed run.
+- `fefo` zsh CLI: user commands `init`, `update`, `doctor`, `graph`; agent
+  commands `vault`, `graph --query`, `handoff`, `sync`. Init creates or
+  reconfigures and adds git roots with `parent=` links: the first run scans
+  workspace children + siblings + `--repo`, later runs only workspace children,
+  nested repos of tracked repos and `--repo`; per-repo `ref=`/`free=`, and
+  `--yes` for every default.
+- Thin OpenCode layer: FEFO writes the manifest, generated `AGENTS.md`,
+  `opencode.json`, the federation config and the knowledge base; automations,
+  worktrees, sessions, skills and MCP stay OpenCode-native.
+- Two-layer knowledge base: hand-written business notes plus generated code
+  vaults built from a tracked ref (`origin/develop` → `origin/HEAD` →
+  `origin/main` → `origin/master` → `HEAD`) with no checkout and no write in
+  the repo; `.stamp` = `<ref> <sha>`, `ref@sha7` in `00-INDEX.md`.
+- FEFO graph over both layers: `docs/vault/graph.json` and `graph.tsv`
+  (`kind<TAB>label<TAB>path:line<TAB>id<TAB>layer`, ids `repo:`/`mod:`/`sym:`/
+  `route:`/`model:`/`contract:`/`commit:`/`note:`/`ws:`). `fefo graph --query
+  <term>` ranks exact label › prefix › substring › path, cap 20.
+- Graph viewer: `fefo graph [--out FILE] [--port N] [--open]`, vanilla JS, no
+  network, layer and kind filters, search with neighbours, click panel.
+- Refresh: `refresh off|session|<N>m|<N>h` (default `30m`); the orchestrator
+  creates one `fefo-refresh` automation (`vault --fetch --changed`) that runs
+  in the workspace; `fefo doctor` reports its state.
+- Model policy in the generated method: `free on|zdr|off` (default `zdr`),
+  per-repo `free=`, wave rules (≤3 lanes per free model, ≥2 free models),
+  ladder ending at the configured `fallback` (`auto` = own model).
+- Federation layer: `share/fefo.zsh` exports
+  `OPENCODE_CONFIG=<ws>/.fefo/federation.json` from the workspace pointer;
+  `.fefo/FEDERATION.md` carries the workspace knowledge base, the repo's own
+  `AGENTS.md` wins.
+- Installer: one-liner tarball install keeps `~/.config/fefo`; `--update`
+  swaps `FEFO_HOME` in place; no model or agent setup prompts; components
+  browse, ponytail, caveman stay opt-in.
+- Manifest DSL: `refresh`, `free`, repo attrs `parent= ref= free=`, blank
+  lines and `#` comments; MCP headers that look secret must use `{env:VAR}`.
+- Performance: `fefo vault` cold 1.5–11 s on repos of 425–1,160 tracked
+  files, `--changed` no-op ~0.1 s, graph query ~0.2 s on 50k records.
+- OpenCode: minimum 2.4.3. Desktop 2.4.3 shows the Automations view used by
+  `fefo-refresh`; web-fetch "Always allow" is per site; automations keep
+  running after a failed run.

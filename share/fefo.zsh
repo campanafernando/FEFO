@@ -6,6 +6,18 @@ unalias cmg 2>/dev/null
 unalias doit 2>/dev/null
 unalias bng 2>/dev/null
 
+# Federate the workspace's generated config into OpenCode unless the user set one.
+_fefo_federation() {
+  emulate -L zsh; setopt local_options extended_glob no_unset
+  [[ -n ${OPENCODE_CONFIG:-} ]] && return 0
+  local pointer=${XDG_CONFIG_HOME:-$HOME/.config}/fefo/workspace ws=""
+  [[ -r $pointer ]] || return 0
+  IFS= read -r ws < "$pointer" 2>/dev/null || true
+  [[ -n $ws && -f $ws/.fefo/federation.json ]] || return 0
+  export FEFO_WORKSPACE=$ws OPENCODE_CONFIG=$ws/.fefo/federation.json
+}
+_fefo_federation
+
 _fefo_mtime() {
   emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
   zmodload -F zsh/stat b:zstat 2>/dev/null
@@ -258,12 +270,22 @@ _fefo() {
   emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
   local -a subcmds
   subcmds=(
-    'init:create workspace' 'add:add repo' 'remove:remove repo' 'sync:regenerate managed files'
-    'status:show workspace status' 'index:index repos' 'doctor:diagnose workspace'
-    'mcp:manage MCP servers' 'model:set model policy' 'handoff:create handoff task'
-    'graph:show vault graph' 'agents:install agents' 'version:show version' 'help:show help'
+    'init:create or reconfigure workspace' 'update:update FEFO and refresh'
+    'doctor:diagnose workspace' 'graph:query or open the graph viewer'
+    'vault:build code vaults' 'handoff:create task handoff' 'sync:regenerate managed files'
   )
-  _describe 'fefo subcommand' subcmds
+  if (( CURRENT == 2 )); then
+    _describe 'fefo command' subcmds
+    return
+  fi
+  case $words[2] in
+    init) _arguments '--yes' '--reconfigure' '--name' '*--repo' ;;
+    update) _arguments '--yes' ;;
+    graph) _arguments '--query' '--out' '--port' '--open' ;;
+    vault) _arguments '--changed' '--fetch' '--force' '*:repo:' ;;
+    handoff) _arguments '--status' '*:lane:' ;;
+    sync) _arguments '--check' ;;
+  esac
 }
 
 if (( $+functions[compdef] )); then

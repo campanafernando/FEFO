@@ -1,21 +1,18 @@
 # FEFO
 
-![FEFO in a terminal: init, parallel lanes](docs/assets/fefo-terminal.svg)
+![FEFO in a terminal](docs/assets/fefo-terminal.svg)
 
 FEFO is a thin federation layer for OpenCode: one zsh CLI that writes a
 workspace's root instructions (`AGENTS.md`), OpenCode config (`opencode.json`),
-a markdown knowledge vault, generated per-repo code vaults, and a FEFO graph
-over both. The orchestration method lives in
-`AGENTS.md`, so any OpenCode session follows it with no FEFO agent, plugin, or
-slash command.
+a two-layer knowledge base (business notes plus generated per-repo code
+vaults), and one graph over both. The orchestration method lives in the
+generated `AGENTS.md`, so any OpenCode session follows it with no FEFO agent,
+plugin, mode, or slash command.
 
 ## Requirements
 
-- zsh 5.8+ on Linux or macOS
-- git
-- OpenCode, latest (minimum 2.4.2)
-- Recommended, detected by `fefo doctor`: `browse` (browser MCP), ponytail
-  plugin, caveman skill.
+- zsh 5.8+ and git on Linux or macOS; OpenCode minimum 2.4.3 (Desktop 2.4.3 has the Automations view)
+- Recommended, detected by `fefo doctor`: `browse` (browser MCP), ponytail plugin, caveman skill.
 
 ## Install
 
@@ -25,129 +22,148 @@ Install built in: one line, no clone.
 curl -fsSL https://raw.githubusercontent.com/campanafernando/FEFO/main/install.sh | sh
 ```
 
-Installs the `fefo` CLI (bin link into `~/.local/bin`), the cmg/bng/doit shell helpers
-(`~/.local/share/fefo/share/fefo.zsh`, sourced from `~/.zshrc`), and opt-in OpenCode
-components (browse, ponytail, caveman). Flags: `--dir`, `--ref`, `--cheap`, `--model`,
-`--fallback`, `--yes`, `--with-all`, `--uninstall`, `--from`, `--ai-agents`, `--default-agents`;
-env: `FEFO_INSTALL_TARBALL`, `FEFO_INSTALL_DRY`, `FEFO_REF`.
-
-Uninstall:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/campanafernando/FEFO/main/install.sh | sh -s -- --uninstall
-```
+Installs the `fefo` CLI (link in `~/.local/bin`), the cmg/bng/doit helpers
+(`~/.local/share/fefo/share/fefo.zsh`, sourced from `~/.zshrc`), and opt-in
+OpenCode components (browse, ponytail, caveman). Flags: `--dir`, `--ref`,
+`--yes`, `--with-all`, `--uninstall`, `--update`, `--from`; env:
+`FEFO_INSTALL_TARBALL`, `FEFO_INSTALL_DRY`, `FEFO_REF`, `FEFO_DIR`.
+`--update` replaces the install in place and keeps `~/.config/fefo`; uninstall: the same one-liner with `sh -s -- --uninstall`.
 
 ## Quick start
 
 ```sh
 mkdir -p ~/work && cd ~/work
 git clone <api-url> api && git clone <web-url> web
-fefo init        # scans api/ and web/, asks cheap or default, builds vaults + graph
+fefo init        # scans api/ and web/, builds vaults + graph
 opencode         # then: "act as orchestrator: <spec>"
 ```
 
-`fefo init` scans children and siblings (or takes `--repo PATH`). OpenCode reads
-project config only inside a Git repository, so `init` runs `git init` when the
-workspace is not one and keeps nested repos out of it via `.gitignore`.
+`fefo init` adds the git roots it finds and marks nested repos with
+`parent=`. The first run scans the workspace's children, its siblings and
+`--repo PATH`; a rerun scans only the workspace's children, nested repos of
+repos already in the manifest, and `--repo` (siblings are never re-added). On
+the first run or with `--reconfigure` it asks: subagent policy (free first /
+paid cheap / fixed model), free privacy (`zdr` default / `on` / `off`),
+last-rung fallback, refresh (`30m` default / `session` / `off`), browse, Claude
+files, and which repos keep a code vault (default: active in the last 90 days).
+OpenCode reads project config only inside a Git repo, so `init` runs `git init`
+when needed. It writes the manifest, regenerates managed files, copies default
+agents and the skill, writes the pointer `${XDG_CONFIG_HOME:-$HOME/.config}/fefo/workspace`, and runs `fefo vault --changed`. `--yes` takes every default; it never deletes a repo.
 
-## Model modes
-
-- `cheap` (default): at dispatch, pick the strongest free OpenCode model and
-  pin it on every subagent call; keep the next two strongest free models as
-  the ladder.
-- `default`: pin one model you pick on every subagent call.
-- Automatic fallback is always on: on a usage/rate/provider error, resume the
-  same session on the sibling provider, then the strongest other free model,
-  then your own model (or the configured fallback).
-- Variant/effort is never asked: `AGENTS.md` tells the orchestrator to use the
-  highest variant automatically.
-
-Set with `fefo model cheap|default`, or interactively during `fefo init`.
+The next step it prints: open opencode here; the orchestrator creates the
+`fefo-refresh` automation (approve once) and manages it in OpenCode Desktop →
+Automations.
 
 ## Commands
 
+You:
+
 | Command | Purpose |
 |---|---|
-| `fefo init` | create manifest, sync, build code vaults + graph |
-| `fefo add PATH` | add a repository |
-| `fefo remove NAME` | remove a repository |
-| `fefo sync [--check]` | regenerate managed files |
-| `fefo status` | workspace overview |
-| `fefo vault [--changed] [NAME...]` | regenerate per-repo code vaults + `docs/vault/graph.json` |
-| `fefo doctor` | validate workspace and tools |
-| `fefo mcp list\|add\|remove` | manage MCP servers |
-| `fefo model ...` | show/set subagent policy |
-| `fefo handoff TASK LANE...` | create handoff directory |
-| `fefo graph [--query TERM] [--out FILE]` | query the vault graph or open the viewer |
-| `fefo agents` | install default or AI-scoped agents |
-| `fefo version`, `fefo help` | |
+| `fefo init [--yes] [--reconfigure] [--name N] [--repo PATH]...` | create or update a workspace |
+| `fefo update [--yes]` | update FEFO, then sync and refresh vaults |
+| `fefo doctor` | check tools, manifest, sync, vaults, graph, automation, federation |
+| `fefo graph [--out FILE] [--port N] [--open]` | open or write the visual graph |
+
+Agents (`AGENTS.md` drives the orchestrator and subagents; you rarely run them):
+
+| Command | Purpose |
+|---|---|
+| `fefo vault [--changed] [--fetch] [--force] [NAME...]` | rebuild code vaults |
+| `fefo graph --query TERM` | search `kind<TAB>label<TAB>path:line` |
+| `fefo handoff TASK [LANE]... [--status]` | create a handoff dir or list its lanes |
+| `fefo sync [--check]` | write generated files (`DRIFT` on `--check`) |
+
+`fefo --help` lists both groups; `fefo --version` prints `fefo 2 (zsh)`.
+
+## Knowledge base
+
+Two layers, one graph:
+
+- **Business**: hand-written Markdown in `docs/vault/` (workspace root) and in each repo's `docs/vault/` or `docs/vaults/`; frontmatter `type:` and `about:` link a note to code, `[[wikilinks]]` and relative links connect notes.
+- **Code**: `docs/vault/<slug>-vault/` generated by `fefo vault` from a
+  tracked ref, never a checkout and never a write inside the repo. A repo's
+  `ref=` sets the branch (`origin/<ref>`, else the local branch); otherwise
+  `origin/develop`, `origin/HEAD`, `origin/main`, `origin/master`, `HEAD`.
+  `.stamp` holds `<ref> <sha>` and `00-INDEX.md` shows `ref <ref> @ <sha7>`;
+  uncommitted work is not in it.
+
+Session flow: `fefo vault --changed` (rebuilds moved refs only; instant when
+nothing moved) → `fefo graph --query <term>` → open the note or `path:line` →
+`git -C <repo> grep -n` only inside the files the answer named.
+
+## Refresh
+
+`refresh off|session|<N>m|<N>h` in the manifest controls the generated refresh
+block. With a periodic value (default `30m`), the orchestrator creates one
+OpenCode automation named `fefo-refresh`: shell, every `<N>`, running
+`"<abs fefo>" vault --fetch --changed` in the workspace. `fefo doctor` reports
+it active, paused, missing or unknown. Manage it in OpenCode Desktop →
+Automations.
+
+## Model policy
+
+- `subagents cheap` (default): at dispatch pick the strongest allowed free
+  model and pin it on every subagent call, highest variant automatically.
+- `free zdr` (default) allows only free models documented as zero data
+  retention / no training; `on` allows any free model; `off` allows none. A
+  repo `free=on|zdr|off` overrides for lanes touching it.
+- `subagents default <model>` pins one model.
+- Fallback is always on: same model on the sibling provider, next allowed free model, then the configured last rung (`fallback`; `auto` = your own model).
+- Waves: at most 3 lanes per free model, spread over at least 2 free models; a
+  lane with no progress for 10 minutes is hung → interrupt, resume.
+
+Set at `fefo init`; edit `.fefo/workspace.zsh` and run `fefo sync` to change.
 
 ## Workspace files
 
-Generated (rewritten by `fefo sync`): `opencode.json`, `AGENTS.md`,
-`docs/vault/*`, launchers, and (when `claude on`)
-`CLAUDE.md`, `.mcp.json`, `.claude/skills/*`. Per-repo code vaults
-(`docs/vault/<slug>-vault/`, written by `fefo vault`) and
-`docs/vault/graph.json` are generated and gitignored.
+Written by `fefo sync`: `opencode.json`, `AGENTS.md`, `AGENTS.local.md`
+(once), `.fefo/federation.json`, `.fefo/FEDERATION.md`,
+`docs/vault/00-INDEX.md`, `docs/vault/federation.md`,
+`docs/vault/repos/<slug>.md` (your `## Notes` section is kept),
+`docs/vault/decisions.md` (once), `.opencode/bin/mcp` (`browse-mcp` when
+browse on), `.agents/skills/vault-search/SKILL.md`; with `claude on`:
+`CLAUDE.md`, `.mcp.json`, `.claude/skills/`. `fefo vault` writes
+`docs/vault/<slug>-vault/` and `docs/vault/graph.json` + `graph.tsv`; all
+generated and gitignored, and `sync` ensures the ignore lines.
 
-Yours (never overwritten): `AGENTS.local.md`, `docs/vault/decisions.md`,
-`.env`, `.env.mcp`, `opencode.jsonc`, `.opencode/opencode.json`. OpenCode
-merges the user-owned config after `opencode.json`; FEFO never touches it.
+Yours: business notes under `docs/vault/`, `AGENTS.local.md` after the first
+write, `.env`, `.env.mcp`, `opencode.jsonc`, `.opencode/opencode.json`.
 
-The manifest is `.fefo/workspace.zsh`. User defaults live in
-`${XDG_CONFIG_HOME:-$HOME/.config}/fefo/config.zsh`.
+## Federation
+
+`share/fefo.zsh` exports `OPENCODE_CONFIG=<ws>/.fefo/federation.json` and
+`FEFO_WORKSPACE=<ws>` when `OPENCODE_CONFIG` is unset and the pointer file
+names a workspace with a federation file. Work inside any repo of the workspace then picks up `.fefo/FEDERATION.md` (workspace knowledge base and safety). The
+repo's own `AGENTS.md` wins inside it.
 
 ## Handoff protocol
 
 `fefo handoff <task> <lane>...` creates `<handoff-root>/<task>/` (mode 700)
-with `README.md` (targets, rules, decisions, lane table) and lane dirs. Default
-handoff root: `/var/tmp/fefo/<ws-slug>/<task>`. Each lane writes `report.md`,
-then an empty `DONE`; `fefo handoff <task> --status` shows which lanes are done.
-Resume stopped subagents by session id.
+with `README.md` (targets, rules, decisions, lane table) and lane dirs; default
+root `/var/tmp/fefo/<ws-slug>`. Each lane writes `report.md`, then an empty
+`DONE`; `fefo handoff <task> --status` shows which lanes are done. Resume
+stopped subagents by session id.
 
-## Code vaults
+## Agents and skills
 
-`fefo vault` writes one generated code vault per repo (vault on by default;
-per-repo `vault=off`) to `docs/vault/<slug>-vault/`:
-
-- `00-INDEX.md`: one-line role per module, entry points, manifest commands,
-  how to use;
-- `modules/<m>.md`: role, files, top-level definitions `path — Name:line`,
-  routes, models, `[[modules/x]]` import edges, `Used by` importers;
-- `recent.md`: last 20 commits with per-module file counts.
-
-Vault-first + scoped grep: read the index → module note → `path:line`, then
-verify usages with `git -C <repo> grep -n` only inside the listed files; never
-grep a whole repo before reading its index. Source is `git ls-files`;
-tests/migrations are skipped.
-
-Auto refresh: `fefo vault --changed` runs at session start (unchanged repos
-cost ~0); long sessions can add an OpenCode automation (shell, every 30
-minutes) running `fefo vault --changed`. Code vaults are generated and
-gitignored (`/docs/vault/*-vault/`); `fefo vault` after edits refreshes them.
-
-## FEFO graph
-
-`fefo graph --query <term>` searches symbols, modules, routes, commits and
-notes in `docs/vault/graph.json` (labels and paths, case-insensitive; exact and
-prefix matches first, cap 20) and prints `kind`, label and `path:line`. The
-graph is built from every vault Markdown file by `fefo vault` and refreshed by
-`fefo vault --changed`. `fefo graph` alone opens the same graph in a local
-viewer; `--out FILE` writes the HTML only.
-
-## Agents
-
-`fefo agents` installs either the default copied set (offline, recommended) or
-AI-scoped agents generated by one OpenCode job. Only the `vault-search` skill
-ships. Subagents are `mode: subagent` with no model pin.
+`fefo init` and `fefo sync` copy missing default agents into
+`.opencode/agents/` (23 subagents, `mode: subagent`, no model pin) and the
+`vault-search` skill into `.agents/skills/` (and `.claude/skills/` with Claude
+on). FEFO generates no AI-scoped agents.
 
 ## Using Claude
 
 Recommended: OpenCode plus the Claude Agent integration. Run `opencode auth
 login`, pick "Claude Agent"; it reuses your Claude Code login, so a Claude
 subscription works inside OpenCode with no OpenCode plan. The OpenCode Go plan
-is strongly recommended for cheap workers and higher free-model limits.
+is recommended for cheap workers and higher free-model limits.
 
-Claude Code CLI works directly too: FEFO generates `CLAUDE.md`,
-`.mcp.json`, and `.claude/skills/` when `claude on` (default). This is basic
-support — no OpenCode model pinning; subagents run on Claude models.
+With `claude on` (default) FEFO also writes `CLAUDE.md`, `.mcp.json` and
+`.claude/skills/`. Basic support: no OpenCode model pinning; subagents run on
+Claude models.
+
+## More
+
+`docs/architecture.md` (layout, manifest DSL, config merge), `docs/context.md`
+(knowledge base internals), `docs/workflow.md` (method), `CONTRIBUTING.md`, `CHANGELOG.md`.

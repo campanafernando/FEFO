@@ -7,20 +7,23 @@ FEFO workspace. `fefo sync` writes this file from `.fefo/workspace.zsh`; put you
 ## Repositories
 @@REPO_TABLE@@
 
-## Start of every session (orchestrator and every subagent)
-1. Fetch the repos you will touch: `git -C <repo> fetch --quiet`. Never edit a main checkout with
-   work you did not create; branch a worktree instead: `git -C <repo> worktree add -b <branch> <path> origin/<base>`.
-2. Refresh the FEFO graph: `fefo vault --changed` (rebuilds code vaults and `docs/vault/graph.json`;
-   instant when nothing moved).
-3. Navigate the FEFO graph first, then go precise.
-   - `fefo graph --query <symbol|module|route|note>` prints `kind | label | path:line`; start there.
-   - Open the repo's code vault `00-INDEX.md`, follow the module note, use the `path:line` it lists.
-   - For usages and callers, run `git -C <repo> grep -n` only inside the files or module the vault
-     points to (its "Used by" lists name them). Never grep a whole repo before reading its index.
-   - Business rules, decisions and past incidents: read `docs/vault/00-INDEX.md`, follow `[[links]]`.
-   - When the graph or vault lacks what you need, say so in your report.
-@@VAULTS@@
+## Knowledge base first
+1. `fefo vault --changed` — rebuild the code vaults and `docs/vault/graph.json` when a tracked ref
+   moved (instant when nothing moved). It never checks out and never writes inside a repo.
+2. `fefo graph --query <symbol|module|route|note>` → `kind label path:line`; works from any repo of
+   the workspace. Start there.
+3. Open the note or the `path:line` it printed. Code vault index
+   `docs/vault/<slug>-vault/00-INDEX.md` (slug = the repo name in the table; repos marked `vault off`
+   have none).
+4. Business rules, decisions and past incidents: `docs/vault/00-INDEX.md`, follow `[[links]]`.
+5. Only then `git -C <repo> grep -n` inside the files or module the base named — never a whole repo
+   first.
+6. The code layer is the tracked ref: `.stamp` holds `ref sha` and the vault `00-INDEX.md` header
+   shows `ref <ref> @ <sha7>`. Uncommitted and local work is not in it.
+7. Record new business facts in the origin vault as a note with frontmatter `type:` and
+   `about: <slug>:<path>`. Report what the base lacks.
 
+@@REFRESH@@
 ## Orchestrator
 - You keep intent, nuance and decisions. Subagents do the granular reading and execution. Do not do
   lane work yourself while a subagent could do it; read their reports, decide, integrate.
@@ -35,22 +38,24 @@ FEFO workspace. `fefo sync` writes this file from `.fefo/workspace.zsh`; put you
 - Concurrency: as many research lanes as useful; at most @@PARALLEL@@ heavy lanes (builds, test suites,
   browsers) at once.
 - A stopped subagent is resumed by its sessionID: "Continue exactly where you stopped (same
-  instructions)". Never redo finished work.
+  instructions)". Never redo finished work. A lane with no progress for 10 minutes is hung:
+  `opencode api session.get --param sessionID=<id>` (check `time.updated`), then
+  `opencode api session.interrupt --param sessionID=<id>`, then resume it.
 - Before integrating: read the report, run the lane's checks, inspect the diff. Subagents never commit,
   push, merge or deploy unless their lane owns that step and the user authorized it.
-- Long sessions: keep decisions and status in the handoff `README.md`, so a compacted or new session
-  resumes from it. For sessions of several hours, offer the user an OpenCode automation (shell, every
-  30 minutes) running `fefo vault --changed`, so the code vaults follow new commits.
+- Long sessions: keep decisions and status in the handoff `README.md` so a new session resumes from it.
 
 ## Subagent models
 @@MODEL_POLICY@@
-- Pass `model` on every subagent call, with the model's highest variant (`#max`, else `#xhigh`, else `#high`).
-- Check the model exists first (models tool, or `opencode models`). If a requested name does not exist,
-  use the closest real one and say which.
-- Fallback, in every mode: when a subagent fails on a usage limit, rate limit, provider error or an
-  unavailable model, resume the same sessionID on the next model: the same model on the sibling provider
-  (`opencode/` and `opencode-go/`), then the strongest other free model, then @@FALLBACK@@. Tell the user
-  when you fall back to a paid model or to your own.
+- Pass `model` on every subagent call, with the model's highest variant (`#max`, else `#xhigh`, else
+  `#high`).
+- Check the model exists first (`opencode models`). If a requested name does not exist, use the closest
+  real one and say which.
+- Ladder: when a subagent fails on a usage limit, rate limit, provider error or an unavailable model,
+  resume the same sessionID on the next model: the same model on the sibling provider (`opencode/` ↔
+  `opencode-go/`), then the next allowed free model, then @@FALLBACK@@. After 2 limit or unavailable
+  errors in one wave, move every remaining lane of that wave to @@FALLBACK@@. Tell the user when a paid
+  model is used.
 
 ## Communication
 - Between agents (briefs, prompts, reports): caveman style. Terse, facts, `file:line`, tables, no filler.
@@ -71,6 +76,6 @@ FEFO workspace. `fefo sync` writes this file from `.fefo/workspace.zsh`; put you
 
 ## Knowledge
 - `docs/vault/` is the workspace memory: one fact per note, notes linked with `[[wikilinks]]` or
-  relative links, decisions in `docs/vault/decisions.md`. The `*-vault/` folders are generated by
-  `fefo vault`; never edit them by hand.
-- Repo-specific knowledge stays in that repo; `docs/vault/repos/<repo>.md` points to it.
+  relative links, decisions in `docs/vault/decisions.md`. `*-vault/`, `graph.json` and `graph.tsv` are
+  generated by `fefo vault`; never edit them by hand.
+- Repo-specific knowledge stays in that repo's vault; `docs/vault/repos/<repo>.md` points to it.

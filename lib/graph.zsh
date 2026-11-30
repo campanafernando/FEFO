@@ -1,417 +1,451 @@
 #!/usr/bin/env zsh
-# FEFO know-graph: zsh markdown graph parser + know-graph viewer.
+# FEFO know-graph: business notes + code records -> graph.json/graph.tsv, query and viewer.
 
-_fefo__trim() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
-  local v=$1
+# ---------- helpers (no forks in hot loops) ----------
+
+_fefo__g_trim() {  # REPLY = $1 without surrounding blanks
+  emulate -L zsh; setopt local_options extended_glob no_unset
+  local v=${1:-}
   v=${v#"${v%%[![:space:]]*}"}
   v=${v%"${v##*[![:space:]]}"}
-  printf '%s' "$v"
+  REPLY=$v
 }
 
-_fefo__graph_add_node() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
-  local id=$1 kind=$2 label=$3 npath=$4 line=$5
-  [[ -n ${_FG_NODE_SEEN[$id]+x} ]] && return
-  _FG_NODE_SEEN[$id]=1
-  local jid=$(_fefo_json "$id") jkind=$(_fefo_json "$kind") jlabel=$(_fefo_json "$label") jpath=$(_fefo_json "$npath")
-  _FG_NODES+=("{\"id\":$jid,\"kind\":$jkind,\"label\":$jlabel,\"path\":$jpath,\"line\":$line}")
+_fefo__g_esc() {  # REPLY = $1 escaped for a JSON string
+  emulate -L zsh; setopt local_options extended_glob no_unset
+  local s=${1:-}
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  s=${s//$'\n'/\\n}
+  s=${s//$'\t'/\\t}
+  s=${s//$'\r'/\\r}
+  REPLY=$s
 }
 
-_fefo__graph_add_edge() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
-  local s=$1 t=$2 kind=$3 line=$4
-  local key="$s|$t|$kind"
-  [[ -n ${_FG_EDGE_SEEN[$key]+x} ]] && return
-  _FG_EDGE_SEEN[$key]=1
-  local js=$(_fefo_json "$s") jt=$(_fefo_json "$t") jk=$(_fefo_json "$kind")
-  _FG_EDGES+=("{\"s\":$js,\"t\":$jt,\"kind\":$jk,\"line\":$line}")
-}
-
-_fefo__graph_location() {  # $1 rel $2 line $3 label $4 path(optional)
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
-  (( _FG_LOCCOUNT >= 5000 )) && return
-  _FG_LOCCOUNT=$(( _FG_LOCCOUNT + 1 ))
-  _fefo__graph_add_node "location:${1}:${2}" "location" "$3" "${4:-$1}" "$2"
-}
-
-_fefo_graph_json() {  # prints workspace docs/vault/graph.json path
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
-  local ws=${FEFO_WS:-}
-  [[ -n $ws ]] || ws=$(_fefo_root) || return 1
-  print -r -- "$ws/docs/vault/graph.json"
-}
-
-_fefo__graph_resolve() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
-  local fromRel=$1 target=$2
-  REPLY=
-  target=$(_fefo__trim "$target")
-  local t=${target%%\#*}
-  t=$(_fefo__trim "$t")
-  if [[ -z "$t" ]]; then REPLY=$fromRel; return; fi
-  if [[ "$t" != *.md && "$t" != *.MD ]]; then t="$t.md"; fi
-  local fromDir=${fromRel:h}
-  [[ "$fromDir" == "." ]] && fromDir=""
-  local cand
-  if [[ -n "$fromDir" ]]; then cand="$fromDir/$t"; else cand="$t"; fi
-  local -a parts out
-  parts=("${(@s:/:)cand}")
-  local part
-  for part in "${parts[@]}"; do
-    [[ -z "$part" || "$part" == "." ]] && continue
-    if [[ "$part" == ".." ]]; then
-      (( ${#out} > 0 )) && out=("${out[@]:0:${#out}-1}")
+_fefo__g_normrel() {  # REPLY = normalized relative path (., .. collapsed)
+  emulate -L zsh; setopt local_options extended_glob no_unset
+  local -a parts=("${(@s:/:)${1:-}}") out=()
+  local x
+  for x in "${parts[@]}"; do
+    [[ -z $x || $x == . ]] && continue
+    if [[ $x == .. ]]; then
+      (( ${#out} )) && out[-1]=()
     else
-      out+=("$part")
+      out+=("$x")
     fi
   done
-  cand="${(j:/:)out}"
-  if [[ -n ${_FG_RELSET[$cand]+x} ]]; then REPLY=$cand; return; fi
-  local base=${cand:t}; base=${base%.*}; base=${base:l}
-  if [[ -n ${_FG_BYBASE[$base]+x} ]]; then REPLY=${_FG_BYBASE[$base]}; return; fi
-  REPLY=
+  REPLY="${(j:/:)out}"
 }
 
-_fefo_graph_build() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
-  local vault=$1 out=$2
-  [[ -d "$vault" ]] || { _fefo_die "vault not found: $vault"; return 1; }
-  [[ -n "$out" ]] || { _fefo_die "output path required"; return 1; }
-  vault=${vault:A}
-  _FG_NODES=(); _FG_NODE_SEEN=(); _FG_EDGES=(); _FG_EDGE_SEEN=(); _FG_RELSET=(); _FG_BYBASE=()
-  typeset -gA _FG_NODE_SEEN _FG_EDGE_SEEN _FG_RELSET _FG_BYBASE
-  typeset -g _FG_LOCCOUNT=0
-  local -a files=() rels=()
-  local f rel
+_fefo__graph_add_node() {  # id kind layer label path line [type]
+  local id=$1 kind=$2 layer=$3 label=$4 path=$5 line=${6:-1} type=${7:-}
+  [[ -n ${_FG_NODE_SEEN["$id"]+x} ]] && return 0
+  _FG_NODE_SEEN["$id"]=1
+  local ei=$id el=$label ep=$path
+  ei=${ei//\\/\\\\}; ei=${ei//\"/\\\"}
+  el=${el//\\/\\\\}; el=${el//\"/\\\"}; el=${el//$'\n'/\\n}; el=${el//$'\t'/\\t}
+  ep=${ep//\\/\\\\}; ep=${ep//\"/\\\"}
+  local j="{\"id\":\"$ei\",\"kind\":\"$kind\",\"layer\":\"$layer\",\"label\":\"$el\",\"path\":\"$ep\",\"line\":$line"
+  if [[ -n $type ]]; then
+    local et=$type
+    et=${et//\\/\\\\}; et=${et//\"/\\\"}; et=${et//$'\n'/\\n}; et=${et//$'\t'/\\t}
+    j+=",\"type\":\"$et\""
+  fi
+  _FG_NODES+=("$j}")
+  _FG_TSV+=("$kind"$'\t'"${label//[$'\t\n']/ }"$'\t'"${path//[$'\t\n']/ }:$line"$'\t'"${id//[$'\t\n']/ }"$'\t'"$layer")
+}
+
+_fefo__graph_add_edge() {  # s t kind
+  local key="$1|$2|$3"
+  [[ -n ${_FG_EDGE_SEEN["$key"]+x} ]] && return 0
+  _FG_EDGE_SEEN["$key"]=1
+  local s=${1//\\/\\\\} t=${2//\\/\\\\}
+  s=${s//\"/\\\"}; t=${t//\"/\\\"}
+  _FG_EDGES+=("{\"s\":\"$s\",\"t\":\"$t\",\"kind\":\"$3\"}")
+}
+
+# ---------- note index / resolution ----------
+
+_fefo__g_add_note_files() {  # <slug> <vault dir> <workspace-relative prefix>
+  emulate -L zsh; setopt local_options extended_glob no_unset
+  local slug=$1 dir=$2 prefix=$3
+  [[ -d $dir ]] || return 0
+  local f
   while IFS= read -r f; do
-    [[ -n "$f" ]] && files+=("$f")
-  done < <(find "$vault" -type d \( -name .obsidian -o -name .git -o -name node_modules \) -prune -o -type f -name '*.md' -print | sort)
-  for f in "${files[@]}"; do
-    rel=${f#$vault/}
-    rels+=("$rel")
-  done
-  for rel in "${rels[@]}"; do
-    _FG_RELSET[$rel]=1
-    local base=${rel:t}; base=${base%.*}; base=${base:l}
-    [[ -z ${_FG_BYBASE[$base]+x} ]] && _FG_BYBASE[$base]=$rel
-  done
+    [[ -n $f ]] || continue
+    _FG_NOTEFILES+=("$f")
+    _FG_NOTERELS+=("${f#$dir/}")
+    _FG_NOTESLUGS+=("$slug")
+    _FG_NOTEPREFIX+=("$prefix")
+  done < <(find "$dir" -type d \( -name .obsidian -o -name .git -o -name node_modules -o -name '*-vault' \) -prune -o -type f -name '*.md' -print | command sort)
+  return 0
+}
 
-  local content line
-  local -a lines
-  local in_fence=0
-  local i
-  for rel in "${rels[@]}"; do
-    content=$(<"$vault/$rel")
-    lines=("${(@f)content}")
-    local -a ftags=()
-    if [[ ${lines[1]:-} == "---" ]]; then
-      local fm="" j=2
-      while (( j <= ${#lines} )) && [[ ${lines[j]:-} != "---" ]]; do
-        fm+="${lines[j]}"$'\n'
-        ((j++))
-      done
-      if [[ "$fm" == *tags:* ]]; then
-        local tline
-        tline=$(printf '%s\n' "$fm" | grep -E '^[[:space:]]*tags:' | head -n1)
-        if [[ "$tline" == *'['* ]]; then
-          local arr=${tline#*:}; arr=${arr#*\[}; arr=${arr%\]*}
-          local -a parts; parts=("${(@s:,:)arr}")
-          local p
-          for p in "${parts[@]}"; do
-            p=$(_fefo__trim "$p"); p=${p#\"}; p=${p%\"}; p=${p#\'}; p=${p%\'}
-            [[ -n "$p" ]] && ftags+=("$p")
-          done
-        else
-          local in_tags=0
-          local ln
-          while IFS= read -r ln; do
-            if [[ "$ln" =~ '^[[:space:]]*tags:[[:space:]]*$' ]]; then in_tags=1; continue; fi
-            if (( in_tags )); then
-              if [[ "$ln" =~ '^[[:space:]]*-[[:space:]]+' ]]; then
-                local t=${ln#*-}; t=$(_fefo__trim "$t"); t=${t#\"}; t=${t%\"}; t=${t#\'}; t=${t%\'}
-                [[ -n "$t" ]] && ftags+=("$t")
-              elif [[ "$ln" =~ '^[a-zA-Z]' ]]; then
-                in_tags=0
-              fi
-            fi
-          done <<< "$fm"
-        fi
-      fi
-    fi
+_fefo__g_note_resolve() {  # <slug> <rel> <target> -> REPLY "slug:rel"
+  emulate -L zsh; setopt local_options extended_glob no_unset
+  local slug=$1 target=${3:-}
+  REPLY=
+  [[ -n $target ]] || return 1
+  local cand=$target
+  [[ $cand == *.md ]] || cand+=.md
+  _fefo__g_normrel "$cand"
+  local r=$REPLY base=${${REPLY:t}:r:l}
+  [[ -n $r ]] || return 1
+  if [[ -n ${_FG_NOTE_BYREL["$slug/$r"]+x} ]]; then REPLY="$slug:$r"; return 0; fi
+  if [[ -n ${_FG_NOTE_BYBASE["$slug/$base"]+x} ]]; then REPLY="$slug:${_FG_NOTE_BYBASE["$slug/$base"]}"; return 0; fi
+  if [[ -n ${_FG_NOTE_ANYBASE["$base"]+x} ]]; then REPLY=${_FG_NOTE_ANYBASE["$base"]}; return 0; fi
+  return 1
+}
 
-    _fefo__graph_add_node "file:$rel" "file" "${rel:t}" "$rel" 1
-    local cur_section="" lastsym="" modname=""
-    if [[ $rel == */modules/*.md ]]; then
-      modname=${rel:t}; modname=${modname%.md}
-      _fefo__graph_add_node "module:$modname" "module" "$modname" "$rel" 1
-      _fefo__graph_add_edge "file:$rel" "module:$modname" "documents" 1
-    fi
-    local t
-    for t in "${ftags[@]}"; do
-      _fefo__graph_add_node "tag:$t" "tag" "$t" "$rel" 1
-      _fefo__graph_add_edge "file:$rel" "tag:$t" "tagged" 1
+_fefo__g_about_resolve() {  # <value> -> REPLY = code node id (slugged repo part)
+  emulate -L zsh; setopt local_options extended_glob no_unset
+  local v=${1:-}
+  REPLY=
+  [[ -n $v ]] || return 1
+  if [[ $v != *:* ]]; then
+    local rslug=$(_fefo_slug "$v")
+    [[ -n ${_FG_NODE_SEEN["repo:$rslug"]+x} ]] && { REPLY="repo:$rslug"; return 0 }
+    return 1
+  fi
+  local slug=$(_fefo_slug "${v%%:*}") rest=${v#*:}
+  if [[ $rest == *\#* ]]; then
+    local rp=${rest%%\#*} name=${rest#*\#} id
+    for id in "sym:$slug:$rp#$name" "model:$slug:$rp#$name" "route:$slug:$rp#$name"; do
+      [[ -n ${_FG_NODE_SEEN["$id"]+x} ]] && { REPLY=$id; return 0 }
     done
-
-    in_fence=0
-    for (( i=1; i<=${#lines}; i++ )); do
-      line=${lines[i]}
-      if [[ "$line" =~ '^[ ]{0,3}(```|~~~)' ]]; then
-        if (( in_fence )); then in_fence=0; else in_fence=1; fi
-        continue
-      fi
-      (( in_fence )) && continue
-
-      if [[ "$line" =~ '^(#{1,3})[[:space:]]+(.+)$' ]]; then
-        local hashes=${match[1]} text=$(_fefo__trim "${match[2]}")
-        text=${text%%[[:space:]]\#*}
-        local slug=$(_fefo_slug "$text")
-        _fefo__graph_add_node "heading:$rel#$slug" "heading" "$text" "$rel" "$i"
-        _fefo__graph_add_edge "file:$rel" "heading:$rel#$slug" "contains" "$i"
-      fi
-      if [[ "$line" =~ '^##[[:space:]]+(.+)$' ]]; then
-        cur_section=${match[1]:l}
-        cur_section=${cur_section%%[[:space:]]\#*}
-      fi
-
-      # FEFO graph nodes: symbols, routes, commits and vault edges.
-      if [[ "$line" == *' — '* && "$line" != -* ]]; then
-        local lhs=$(_fefo__trim "${line%% — *}") rhs=$(_fefo__trim "${line#* — }")
-        local -a nmparts=("${(@s:,:)rhs}")
-        local nm sn sp sl sid
-        for nm in "${nmparts[@]}"; do
-          nm=$(_fefo__trim "$nm")
-          if [[ $lhs == */* || $lhs == *.* ]]; then
-            if [[ $nm =~ '^([A-Za-z_][A-Za-z0-9_]*):([0-9]+)$' ]]; then
-              sn=${match[1]}; sl=${match[2]}; sp=$lhs
-            else
-              continue
-            fi
-          elif [[ $lhs != *:* && $nm =~ '^([^:]+):([0-9]+)$' ]]; then
-            sn=$lhs; sp=${match[1]}; sl=${match[2]}
-          else
-            continue
-          fi
-          sid="symbol:$sn:$sp:$sl"
-          _fefo__graph_add_node "$sid" "symbol" "$sn" "$sp" "$sl"
-          lastsym=$sid
-        done
-      fi
-      if [[ "$line" =~ '^-[[:space:]]+([0-9a-f]+)[[:space:]]+([0-9-]+)[[:space:]]+(.+)[[:space:]]—[[:space:]]+(.+)$' ]]; then
-        local ch=${match[1]} subj=$(_fefo__trim "${match[3]}") mods=${match[4]}
-        local cid="commit:$ch"
-        _fefo__graph_add_node "$cid" "commit" "$subj" "$rel" "$i"
-        local -a mparts=("${(@s:,:)mods}")
-        local mp mn
-        for mp in "${mparts[@]}"; do
-          mp=$(_fefo__trim "$mp")
-          if [[ $mp =~ '^([A-Za-z][A-Za-z0-9_-]*)\([0-9]+\)$' ]]; then
-            mn=${match[1]}
-            _fefo__graph_add_node "module:$mn" "module" "$mn" "$rel" 1
-            _fefo__graph_add_edge "$cid" "module:$mn" "touches" "$i"
-          fi
-        done
-      elif [[ "$line" =~ '^-[[:space:]]+(.+)[[:space:]]→[[:space:]]+(.+)$' ]]; then
-        local left=$(_fefo__trim "${match[1]}") right=$(_fefo__trim "${match[2]}")
-        local srcid=${lastsym:-${modname:+module:$modname}}
-        [[ -n $srcid ]] || srcid="file:$rel"
-        local tid
-        case $cur_section in
-          'used by')
-            if [[ $right == modules/* ]]; then
-              tid="module:${right#modules/}"; tid=${tid%.md}
-              _fefo__graph_add_node "$tid" "module" "${tid#module:}" "$rel" "$i"
-            else
-              tid="location:$right:1"
-              _fefo__graph_add_node "$tid" "location" "$right" "$right" 1
-            fi
-            _fefo__graph_add_edge "$srcid" "$tid" "used-by" "$i"
-            ;;
-          'imported by'|'imports from')
-            if [[ $right == modules/* ]]; then
-              tid="module:${right#modules/}"; tid=${tid%.md}
-            else
-              tid="location:$right:1"
-            fi
-            _fefo__graph_add_node "$tid" "location" "$right" "$right" 1
-            _fefo__graph_add_edge "$srcid" "$tid" "imports" "$i"
-            ;;
-          *)
-            _fefo__graph_add_node "route:$left" "route" "$left" "$rel" "$i"
-            ;;
-        esac
-      elif [[ ( $cur_section == 'imported by' || $cur_section == 'imports from' ) && "$line" == '- [[modules/'* ]]; then
-        local srcid=${modname:+module:$modname}
-        [[ -n $srcid ]] || srcid=${lastsym:-file:$rel}
-        local mn=${line#*\[\[modules/}; mn=${mn%%\]\]*}
-        _fefo__graph_add_edge "$srcid" "module:$mn" "imports" "$i"
-      fi
-      local loclabel=$(_fefo__trim "$line")
-      [[ -n $loclabel ]] && _fefo__graph_location "$rel" "$i" "$loclabel"
-
-      local rest=$line
-      while [[ "$rest" == *'#'* ]]; do
-        if [[ "$rest" =~ '(^|[[:space:]])#([A-Za-z][A-Za-z0-9_-]*)' ]]; then
-          local tag=${MATCH##*\#}
-          _fefo__graph_add_node "tag:$tag" "tag" "$tag" "$rel" "$i"
-          _fefo__graph_add_edge "file:$rel" "tag:$tag" "tagged" "$i"
-          rest=${rest#*${MATCH}}
-        else
-          break
-        fi
-      done
-
-      rest=$line
-      while [[ "$rest" == *'[['* ]]; do
-        local seg=${rest#*\[\[}
-        [[ "$seg" == "$rest" ]] && break
-        local inner=${seg%%\]\]*}
-        [[ "$inner" == "$seg" ]] && { rest=${seg}; break; }
-        local raw=$(_fefo__trim "$inner")
-        local target=${raw%%|*}
-        target=$(_fefo__trim "$target")
-        local anchor="" pathPart=$target
-        if [[ "$target" == *"#"* ]]; then
-          anchor=$(_fefo__trim "${target#*\#}")
-          pathPart=$(_fefo__trim "${target%%\#*}")
-        fi
-        local resolved=""
-        if [[ -z "$pathPart" && -n "$anchor" ]]; then
-          resolved=$rel
-        elif [[ -n "$pathPart" ]]; then
-          _fefo__graph_resolve "$rel" "$pathPart"
-          resolved=$REPLY
-        fi
-        local targetId=""
-        if [[ -n "$resolved" ]]; then
-          if [[ -n "$anchor" ]]; then
-            local aslug=$(_fefo_slug "$anchor")
-            targetId="heading:$resolved#$aslug"
-            _fefo__graph_add_node "$targetId" "heading" "$anchor" "$resolved" "$i"
-          else
-            targetId="file:$resolved"
-          fi
-        else
-          local cname=${pathPart%.md}
-          targetId="concept:$cname"
-          _fefo__graph_add_node "$targetId" "concept" "$cname" "$rel" "$i"
-        fi
-        _fefo__graph_add_edge "file:$rel" "$targetId" "references" "$i"
-        rest=${seg#*\]\]}
-      done
-
-      rest=$line
-      while [[ "$rest" == *']('* ]]; do
-        local seg=${rest#*\]\(}
-        [[ "$seg" == "$rest" ]] && break
-        local linktarget=${seg%%\)*}
-        linktarget=$(_fefo__trim "$linktarget")
-        local pathPart=$linktarget anchor=""
-        if [[ "$pathPart" == *"#"* ]]; then
-          anchor=$(_fefo__trim "${pathPart#*\#}")
-          pathPart=$(_fefo__trim "${pathPart%%\#*}")
-        fi
-        if [[ "$pathPart" == http* || "$pathPart" == //* || "$pathPart" == \#* ]]; then
-          rest=${seg#*\)}
-          continue
-        fi
-        if [[ "${pathPart:l}" != *.md ]]; then
-          rest=${seg#*\)}
-          continue
-        fi
-        local resolved=""
-        _fefo__graph_resolve "$rel" "$pathPart"
-        resolved=$REPLY
-        local targetId=""
-        if [[ -n "$resolved" ]]; then
-          if [[ -n "$anchor" ]]; then
-            local aslug=$(_fefo_slug "$anchor")
-            targetId="heading:$resolved#$aslug"
-            _fefo__graph_add_node "$targetId" "heading" "$anchor" "$resolved" "$i"
-          else
-            targetId="file:$resolved"
-          fi
-        else
-          local cname=${pathPart%.md}
-          targetId="concept:$cname"
-          _fefo__graph_add_node "$targetId" "concept" "$cname" "$rel" "$i"
-        fi
-        _fefo__graph_add_edge "file:$rel" "$targetId" "references" "$i"
-        rest=${seg#*\)}
-      done
-    done
+    return 1
+  fi
+  local id
+  for id in "contract:$slug:$rest" "mod:$slug:$rest"; do
+    [[ -n ${_FG_NODE_SEEN["$id"]+x} ]] && { REPLY=$id; return 0 }
   done
+  return 1
+}
 
-  if [[ -n ${FEFO_REPOS+x} ]]; then
-    local slug rpath rnodepath
-    for slug in "${FEFO_REPOS[@]}"; do
-      rpath="repos/$slug.md"
-      rnodepath=""
-      [[ -n ${_FG_RELSET[$rpath]+x} ]] && rnodepath=$rpath
-      _fefo__graph_add_node "repo:$slug" "repo" "$slug" "$rnodepath" 1
-      if [[ -n ${_FG_RELSET[$rpath]+x} ]]; then
-        _fefo__graph_add_edge "repo:$slug" "file:$rpath" "references" 1
-      fi
-    done
+# ---------- build ----------
+
+_fefo_graph_build() {  # <workspace> [out.json]
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
+  local ws=${1:-} out=${2:-}
+  [[ -n $ws && -d $ws ]] || { _fefo_die "workspace not found: $ws"; return 1 }
+  ws=${ws:A}
+  local vaultdir=$ws/docs/vault
+  [[ -n $out ]] || out=$vaultdir/graph.json
+  mkdir -p "$vaultdir" "${out:h}" 2>/dev/null || return 1
+
+  if (( ! ${#FEFO_REPOS} )); then
+    local mf=$ws/.fefo/workspace.zsh
+    [[ -f $mf ]] && _fefo_manifest_load "$mf" >/dev/null 2>&1
   fi
 
-  local -a sorted_nodes sorted_edges
-  sorted_nodes=("${(@o)_FG_NODES}")
-  sorted_edges=("${(@o)_FG_EDGES}")
-  local nodes_json edges_json
-  nodes_json="${(j:,:)sorted_nodes}"
-  edges_json="${(j:,:)sorted_edges}"
+  typeset -ga _FG_NODES=() _FG_TSV=() _FG_EDGES=() _FG_NOTEFILES=() _FG_NOTERELS=() _FG_NOTESLUGS=() _FG_NOTEPREFIX=() _FG_LINKS=() _FG_ABOUT=()
+  typeset -gA _FG_NODE_SEEN=() _FG_EDGE_SEEN=() _FG_NOTE_BYREL=() _FG_NOTE_BYBASE=() _FG_NOTE_ANYBASE=()
 
-  mkdir -p "${out:h}"
-  printf '{"nodes":[%s],"edges":[%s]}\n' "$nodes_json" "$edges_json" > "$out"
+  local wsslug=$(_fefo_slug "${FEFO_NAME:-${ws:t}}")
+  local wsname=${FEFO_NAME:-${ws:t}}
+  local wslabel=$wsname
+
+  # 1. collect business note files (workspace first, then every manifest repo)
+  _fefo__g_add_note_files "$wsslug" "$vaultdir" "docs/vault"
+  local -A hasnotes=()
+  local slug rpath role abs before rslug
+  for slug in "${FEFO_REPOS[@]}"; do
+    rslug=$(_fefo_slug "$slug")
+    rpath=${FEFO_R_PATH[$slug]:-}
+    [[ -n $rpath ]] || rpath=$slug
+    if [[ $rpath == /* ]]; then abs=${rpath:a}; else abs=${${:-$ws/$rpath}:a}; fi
+    before=${#_FG_NOTEFILES}
+    _fefo__g_add_note_files "$rslug" "$abs/docs/vault" "$rpath/docs/vault"
+    _fefo__g_add_note_files "$rslug" "$abs/docs/vaults" "$rpath/docs/vaults"
+    (( ${#_FG_NOTEFILES} > before )) && hasnotes["$rslug"]=1
+  done
+
+  # 2. note lookup indexes
+  local i rel f base
+  for (( i = 1; i <= ${#_FG_NOTEFILES}; i++ )); do
+    slug=${_FG_NOTESLUGS[i]}; rel=${_FG_NOTERELS[i]}
+    _FG_NOTE_BYREL["$slug/$rel"]=1
+    base=${${rel:t}:r:l}
+    [[ -n ${_FG_NOTE_BYBASE["$slug/$base"]+x} ]] || _FG_NOTE_BYBASE["$slug/$base"]=$rel
+    [[ -n ${_FG_NOTE_ANYBASE["$base"]+x} ]] || _FG_NOTE_ANYBASE["$base"]="$slug:$rel"
+  done
+
+  # 3. workspace + repo nodes, containment edges
+  local wpath=docs/vault/00-INDEX.md
+  [[ -f $ws/$wpath ]] || wpath=.
+  _fefo__graph_add_node "ws:$wsslug" workspace business "$wslabel" "$wpath" 1
+  for slug in "${FEFO_REPOS[@]}"; do
+    rslug=$(_fefo_slug "$slug")
+    rpath=${FEFO_R_PATH[$slug]:-}
+    [[ -n $rpath ]] || rpath=$slug
+    role=${FEFO_R_ROLE[$slug]:-service}
+    local parent=""
+    (( ${+FEFO_R_PARENT} )) && parent=${FEFO_R_PARENT[$slug]:-}
+    local layer=code
+    if [[ $role == orchestrator || ( -n ${hasnotes["$rslug"]:-} && -z $parent ) ]]; then
+      layer=business
+    fi
+    _fefo__graph_add_node "repo:$rslug" repo "$layer" "$rslug" "$rpath" 1
+    if [[ -n $parent ]]; then
+      _fefo__graph_add_edge "repo:$(_fefo_slug "$parent")" "repo:$rslug" contains
+    else
+      _fefo__graph_add_edge "ws:$wsslug" "repo:$rslug" contains
+    fi
+  done
+
+  # 4. notes: node, containment, labels/type, pending links and about refs
+  local content nline title ntype label hline body_start j
+  for (( i = 1; i <= ${#_FG_NOTEFILES}; i++ )); do
+    f=${_FG_NOTEFILES[i]}; rel=${_FG_NOTERELS[i]}; slug=${_FG_NOTESLUGS[i]}
+    content=$(<"$f")
+    local -a nlines=("${(@f)content}")
+    local -a abouts=()
+    local n=${#nlines}
+    title=""; ntype=""; hline=1; body_start=1
+    if [[ ${nlines[1]:-} == '---' ]]; then
+      local inabout=0 fl v
+      body_start=2
+      while (( body_start <= n )) && [[ ${nlines[body_start]:-} != '---' ]]; do
+        fl=${nlines[body_start]}
+        if (( inabout )); then
+          if [[ $fl == [[:space:]]#-[[:space:]]* ]]; then
+            v=${fl#*-}
+            _fefo__g_trim "$v"; v=$REPLY
+            v=${v#\"}; v=${v%\"}; v=${v#\'}; v=${v%\'}
+            [[ -n $v ]] && abouts+=("$v")
+          else
+            inabout=0
+          fi
+        fi
+        if (( ! inabout )); then
+          if [[ $fl == title:* ]]; then
+            v=${fl#title:}
+            _fefo__g_trim "$v"; v=$REPLY
+            title=${v#\"}; title=${title%\"}; title=${title#\'}; title=${title%\'}
+          elif [[ $fl == type:* ]]; then
+            v=${fl#type:}
+            _fefo__g_trim "$v"; v=$REPLY
+            ntype=${v#\"}; ntype=${ntype%\"}; ntype=${ntype#\'}; ntype=${ntype%\'}
+          elif [[ $fl == about:* ]]; then
+            v=${fl#about:}
+            _fefo__g_trim "$v"; v=$REPLY
+            if [[ -z $v ]]; then
+              inabout=1
+            elif [[ $v == '['* ]]; then
+              v=${v#\[}; v=${v%\]}
+              local -a parts=("${(@s:,:)v}")
+              local p
+              for p in "${parts[@]}"; do
+                _fefo__g_trim "$p"; p=$REPLY
+                p=${p#\"}; p=${p%\"}; p=${p#\'}; p=${p%\'}
+                [[ -n $p ]] && abouts+=("$p")
+              done
+            else
+              v=${v#\"}; v=${v%\"}; v=${v#\'}; v=${v%\'}
+              [[ -n $v ]] && abouts+=("$v")
+            fi
+          fi
+        fi
+        (( body_start++ ))
+      done
+      (( body_start++ ))
+      (( body_start > n )) && body_start=$n
+      (( body_start < 1 )) && body_start=1
+    fi
+    local h
+    for (( j = body_start; j <= n; j++ )); do
+      if [[ ${nlines[j]:-} == '#'[[:space:]]* ]]; then
+        h=${nlines[j]#'#'}
+        _fefo__g_trim "$h"; h=$REPLY
+        title=${title:-$h}
+        hline=$j
+        break
+      fi
+    done
+    label=${title:-${rel:t:r}}
+    if [[ -z $ntype ]]; then
+      if [[ ${rel:t} == decisions*.md ]]; then ntype=decision; else ntype=note; fi
+    fi
+    _fefo__graph_add_node "note:$slug:$rel" note business "$label" "${_FG_NOTEPREFIX[i]}/$rel" "$hline" "$ntype"
+    if [[ $slug == "$wsslug" && ${_FG_NOTEPREFIX[i]} == docs/vault ]]; then
+      _fefo__graph_add_edge "ws:$wsslug" "note:$slug:$rel" contains
+    else
+      _fefo__graph_add_edge "repo:$slug" "note:$slug:$rel" contains
+    fi
+
+    local ln rest seg inner tgt dir cp fence=0 k
+    for (( j = body_start; j <= n; j++ )); do
+      ln=${nlines[j]}
+      [[ -n $ln ]] || continue
+      if [[ $ln == '```'* || $ln == '~~~'* ]]; then
+        if (( fence )); then fence=0; else fence=1; fi
+        continue
+      fi
+      (( fence )) && continue
+      rest=$ln
+      while [[ $rest == *'[['* ]]; do
+        seg=${rest#*'[['}
+        [[ $seg == $rest ]] && break
+        inner=${seg%%']]'*}
+        [[ $inner == $seg ]] && break
+        tgt=${inner%%|*}
+        tgt=${tgt%%\#*}
+        _fefo__g_trim "$tgt"; tgt=$REPLY
+        [[ -n $tgt ]] && _FG_LINKS+=("$slug"$'\t'"$rel"$'\t'"$tgt")
+        rest=${seg#*']]'}
+      done
+      rest=$ln
+      while [[ $rest == *']('* ]]; do
+        seg=${rest#*']('}
+        [[ $seg == $rest ]] && break
+        inner=${seg%%)*}
+        [[ $inner == $seg ]] && break
+        _fefo__g_trim "$inner"; tgt=$REPLY
+        rest=${seg#*')'}
+        [[ $tgt == http* || $tgt == //* || $tgt == '#'* ]] && continue
+        tgt=${tgt%%\#*}
+        [[ ${tgt:l} == *.md ]] || continue
+        dir=${rel:h}
+        cp=$tgt
+        if [[ $cp == /* ]]; then
+          cp=${cp#/}
+        elif [[ $dir != . ]]; then
+          cp="$dir/$cp"
+        fi
+        _fefo__g_normrel "$cp"
+        [[ -n $REPLY ]] && _FG_LINKS+=("$slug"$'\t'"$rel"$'\t'"$REPLY")
+      done
+    done
+    for k in "${abouts[@]}"; do
+      _FG_ABOUT+=("$slug"$'\t'"$rel"$'\t'"$k")
+    done
+  done
+
+  # 5. code records from every built vault
+  local rec
+  for f in "$vaultdir"/*-vault/graph.tsv(N); do
+    content=$(<"$f")
+    local -a rlines=("${(@f)content}")
+    for rec in "${rlines[@]}"; do
+      [[ -n $rec ]] || continue
+      local -a p=("${(@ps:\t:)rec}")
+      if [[ ${p[1]:-} == N && ${#p} -ge 7 ]]; then
+        _fefo__graph_add_node "${p[2]}" "${p[3]}" "${p[4]}" "${p[5]}" "${p[6]}" "${p[7]}"
+      elif [[ ${p[1]:-} == E && ${#p} -ge 4 ]]; then
+        _fefo__graph_add_edge "${p[2]}" "${p[3]}" "${p[4]}"
+      fi
+    done
+  done
+
+  # 6. resolve note links then about refs (code nodes now known)
+  local src_slug src_rel tgt unresolved=0
+  local -a p
+  for rec in "${_FG_LINKS[@]}"; do
+    p=("${(@ps:\t:)rec}")
+    src_slug=${p[1]:-}; src_rel=${p[2]:-}; tgt=${p[3]:-}
+    _fefo__g_note_resolve "$src_slug" "$src_rel" "$tgt" || continue
+    [[ $REPLY == "$src_slug:$src_rel" ]] && continue
+    _fefo__graph_add_edge "note:$src_slug:$src_rel" "note:$REPLY" links
+  done
+  for rec in "${_FG_ABOUT[@]}"; do
+    p=("${(@ps:\t:)rec}")
+    src_slug=${p[1]:-}; src_rel=${p[2]:-}
+    if _fefo__g_about_resolve "${p[3]:-}"; then
+      _fefo__graph_add_edge "note:$src_slug:$src_rel" "$REPLY" about
+    else
+      (( unresolved++ ))
+    fi
+  done
+
+  # 7. refs from vault stamps
+  local -a refs=()
+  local stamp v ref sha
+  for f in "$vaultdir"/*-vault/.stamp(N); do
+    slug=${${f:h}:t}
+    slug=${slug%-vault}
+    stamp=$(<"$f")
+    ref=${${(s: :)stamp}[1]:-}
+    sha=${${(s: :)stamp}[2]:-}
+    [[ -n $ref ]] || continue
+    _fefo__g_esc "$slug"; local jslug=$REPLY
+    _fefo__g_esc "$ref@${sha:0:7}"; local jval=$REPLY
+    refs+=("\"$jslug\":\"$jval\"")
+  done
+
+  # 8. write json + tsv
+  local -a sn=("${(@o)_FG_NODES}")
+  local -a st=("${(@o)_FG_TSV}")
+  local -a se=("${(@o)_FG_EDGES}")
+  local ts
+  ts=${(%):-%D{%Y-%m-%dT%H:%M:%SZ}}
+  _fefo__g_esc "$wsname"; local jws=$REPLY
+  local tmpf
+  tmpf=$(mktemp "${out:h}/.graph.XXXXXX") || return 1
+  if ! printf '{"generated":"%s","workspace":"%s","refs":{%s},"nodes":[%s],"edges":[%s]}\n' \
+      "$ts" "$jws" "${(j:,:)refs}" "${(j:,:)sn}" "${(j:,:)se}" > "$tmpf"; then
+    rm -f "$tmpf"; return 1
+  fi
+  mv -f "$tmpf" "$out" || { rm -f "$tmpf"; return 1 }
+
+  local tsv=$vaultdir/graph.tsv
+  tmpf=$(mktemp "$vaultdir/.graph.XXXXXX") || return 1
+  if ! print -rl -- "${st[@]}" > "$tmpf"; then
+    rm -f "$tmpf"; return 1
+  fi
+  mv -f "$tmpf" "$tsv" || { rm -f "$tmpf"; return 1 }
+
+  print -r -- "fefo: graph: ${#sn} nodes, ${#se} edges, $unresolved unresolved about" >&2
+  return 0
 }
 
-_fefo_graph_query() {
+# ---------- query ----------
+
+_fefo_graph_query() {  # <term>; prints kind TAB label TAB path:line
   emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local term=${1:-}
   [[ -n $term ]] || return 0
-  local g
-  g=$(_fefo_graph_json) || return 1
-  if [[ ! -f $g ]]; then
-    local v=${g:h}
-    [[ -d $v ]] || { _fefo_die "vault not found: $v"; return 1; }
-    _fefo_graph_build "$v" "$g" || return 1
+  local ws
+  ws=$(_fefo_root) || { _fefo_die "not a fefo workspace"; return 1 }
+  local tsv=$ws/docs/vault/graph.tsv
+  if [[ ! -f $tsv ]]; then
+    _fefo_graph_build "$ws" >/dev/null || return 1
   fi
-  local json; json=$(<"$g")
   local tl=${term:l}
-  local -a exact=() prefix=() rest=() all=()
-  local s=$json obj kind label path line out kindl pathl item
-  local n=0
-  while [[ $s == *\{* ]]; do
-    s=${s#*\{}
-    obj=${s%%\}*}
-    if [[ $obj == *'"kind":'* && $obj == *'"label":'* && $obj == *'"path":'* ]]; then
-      kind=""; label=""; path=""; line=0
-      [[ $obj =~ '"kind":"([^"]*)"' ]] && kind=$match[1]
-      [[ $obj =~ '"label":"([^"]*)"' ]] && label=$match[1]
-      [[ $obj =~ '"path":"([^"]*)"' ]] && path=$match[1]
-      [[ $obj =~ '"line":([0-9]+)' ]] && line=${match[1]}
-      kindl=${label:l}; pathl=${path:l}
-      out="$kind"$'\t'"$label"$'\t'"$path:$line"
-      if [[ $kindl == "$tl" ]]; then
-        exact+=("$out")
-      elif [[ $kindl == "$tl"* ]]; then
-        prefix+=("$out")
-      elif [[ $kindl == *"$tl"* || $pathl == *"$tl"* ]]; then
-        rest+=("$out")
-      fi
-    fi
-    [[ $s == *\}* ]] || break
-    s=${s#*\}}
-  done
-  all=("${exact[@]}" "${prefix[@]}" "${rest[@]}")
-  for item in "${all[@]}"; do
-    (( n >= 20 )) && break
-    print -r -- "$item"
-    (( n++ ))
-  done
+  command grep -iF -- "$term" "$tsv" | command awk -F'\t' -v t="$tl" '
+    function better(r1, o1, l1, p1, r2, o2, l2, p2) {
+      if (r1 != r2) return r1 < r2
+      if (o1 != o2) return o1 < o2
+      if (l1 != l2) return l1 < l2
+      return p1 < p2
+    }
+    BEGIN {
+      nk = split("symbol model route module contract note repo commit workspace", K, " ")
+      for (i = 1; i <= nk; i++) ko[K[i]] = i
+      nb = 0
+    }
+    NF >= 5 {
+      kind = $1; label = tolower($2); path = tolower($3)
+      if (index(label, t) == 0 && index(path, t) == 0) next
+      if (label == t) r = 0
+      else if (substr(label, 1, length(t)) == t) r = 1
+      else if (index(label, t) > 0) r = 2
+      else r = 3
+      o = (kind in ko) ? ko[kind] : 99
+      if (nb < 20) nb++
+      else if (!better(r, o, $2, $3, R[nb], O[nb], L[nb], P[nb])) next
+      pos = nb
+      while (pos > 1 && better(r, o, $2, $3, R[pos-1], O[pos-1], L[pos-1], P[pos-1])) {
+        R[pos]=R[pos-1]; O[pos]=O[pos-1]; L[pos]=L[pos-1]; P[pos]=P[pos-1]
+        KK[pos]=KK[pos-1]; LL[pos]=LL[pos-1]; PP[pos]=PP[pos-1]
+        pos--
+      }
+      R[pos]=r; O[pos]=o; L[pos]=$2; P[pos]=$3; KK[pos]=kind; LL[pos]=$2; PP[pos]=$3
+    }
+    END { for (i = 1; i <= nb; i++) printf "%s\t%s\t%s\n", KK[i], LL[i], PP[i] }' "$tsv"
   return 0
 }
+
+# ---------- viewer ----------
 
 _fefo_cmd_graph() {
   emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
@@ -419,9 +453,9 @@ _fefo_cmd_graph() {
   while (( $# )); do
     case $1 in
       --query) [[ -n ${2:-} ]] || { _fefo_die "--query needs TERM"; return 2; }; query=$2; shift 2 ;;
-      --port) port=$2; shift 2 ;;
+      --port) [[ -n ${2:-} ]] || { _fefo_die "--port needs N"; return 2; }; port=$2; shift 2 ;;
       --open) open=1; shift ;;
-      --out) out=$2; shift 2 ;;
+      --out) [[ -n ${2:-} ]] || { _fefo_die "--out needs FILE"; return 2; }; out=$2; shift 2 ;;
       *) _fefo_die "unknown option: $1"; return 2 ;;
     esac
   done
@@ -434,8 +468,7 @@ _fefo_cmd_graph() {
   fi
   local root
   root=$(_fefo_root 2>/dev/null) || root=$PWD
-  local vault="$root/docs/vault"
-  [[ -d "$vault" ]] || { _fefo_die "vault not found: $vault"; return 1; }
+  [[ -d "$root/docs/vault" ]] || { _fefo_die "vault not found: $root/docs/vault"; return 1; }
   local home=${FEFO_HOME:-}
   if [[ -z "$home" ]]; then
     home=${${(%):-%x}:A:h:h}
@@ -443,13 +476,14 @@ _fefo_cmd_graph() {
   local slug
   slug=$(_fefo_slug "${root:t}")
   local cachedir="${XDG_CACHE_HOME:-$HOME/.cache}/fefo/$slug"
-  mkdir -p "$cachedir"
-  local jsonfile="$vault/graph.json"
+  mkdir -p "$cachedir" || { _fefo_die "cannot create $cachedir"; return 1; }
+  local jsonfile="$root/docs/vault/graph.json"
   if [[ ! -f "$jsonfile" ]]; then
-    _fefo_graph_build "$vault" "$jsonfile" || return 1
+    _fefo_graph_build "$root" || return 1
   fi
   local json
   json=$(<"$jsonfile")
+  json=${json//</\\u003c}
   local template="$home/templates/know-graph.html"
   [[ -f "$template" ]] || { _fefo_die "template missing: $template"; return 1; }
   local html
@@ -457,12 +491,12 @@ _fefo_cmd_graph() {
   local mark='/*@@GRAPH@@*/'
   html="${html%%"$mark"*}$json${html#*"$mark"}"
   if [[ -n "$out" ]]; then
-    mkdir -p "${out:h}"
-    printf '%s' "$html" > "$out"
+    [[ -d ${out:h} ]] || mkdir -p "${out:h}" 2>/dev/null || { _fefo_die "cannot create ${out:h}"; return 1; }
+    printf '%s' "$html" > "$out" || { _fefo_die "cannot write $out"; return 1; }
     return 0
   fi
   local outfile="$cachedir/know-graph.html"
-  printf '%s' "$html" > "$outfile"
+  printf '%s' "$html" > "$outfile" || { _fefo_die "cannot write $outfile"; return 1; }
 
   zmodload zsh/net/tcp
   local lfd user_port=0

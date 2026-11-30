@@ -1,4 +1,5 @@
 # FEFO Knowledge Vault
 
-Run `fefo init` to generate the federation index. In a contributor checkout this
-file stays as a bootstrap placeholder.
+`fefo sync` writes the federation snapshot link, the decisions link and one
+note per repo into this file. In a FEFO contributor checkout this file stays a
+bootstrap placeholder.

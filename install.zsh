@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# FEFO installer: installs FEFO (tarball) and the cmg/bng/doit shell helpers. zsh only.
+# FEFO installer: installs FEFO (tarball), the fefo CLI and the cmg/bng/doit shell helpers. zsh only.
 emulate -L zsh
 setopt extended_glob
 
@@ -10,30 +10,22 @@ helper_dir=$data/fefo/install-cache
 helper_share=$data/fefo/share
 dir=${FEFO_DIR:-$data/fefo}
 ref=${FEFO_REF:-main}
-cheap=0
-model_flag=${FEFO_MODEL:-}
-fallback_flag=
 yes=0
 with_all=0
 uninstall=0
+update=0
 from_dir=
-ai_agents=0
-default_agents=0
-explicit=0
+dir_set=0
 
 while (( $# > 0 )); do
   case $1 in
-    --dir) dir=$2; explicit=1; shift 2 ;;
-    --ref) ref=$2; explicit=1; shift 2 ;;
-    --cheap) cheap=1; shift ;;
-    --model) model_flag=$2; shift 2 ;;
-    --fallback) fallback_flag=$2; shift 2 ;;
+    --dir) dir=$2; dir_set=1; shift 2 ;;
+    --ref) ref=$2; shift 2 ;;
     --yes) yes=1; shift ;;
     --with-all) with_all=1; shift ;;
     --uninstall) uninstall=1; shift ;;
+    --update) update=1; shift ;;
     --from) from_dir=$2; shift 2 ;;
-    --ai-agents) ai_agents=1; shift ;;
-    --default-agents) default_agents=1; shift ;;
     *) print "fefo: unknown flag: $1" >&2; exit 2 ;;
   esac
 done
@@ -77,6 +69,72 @@ _remove_zshrc_block() {
   ' "$rc" > "$tmp" && mv "$tmp" "$rc"
 }
 _bin_dir=${XDG_BIN_HOME:-$HOME/.local/bin}
+
+_fetch() {
+  if whence -p curl >/dev/null 2>&1; then
+    curl -fsSL "$1" -o "$2"
+  elif whence -p wget >/dev/null 2>&1; then
+    wget -qO "$2" "$1"
+  else
+    print "fefo: curl or wget is required" >&2
+    return 1
+  fi
+}
+
+_swap() {
+  local src=$1 dst=$2 old=$2.old
+  rm -rf "$old"
+  if [[ -e $dst ]]; then mv "$dst" "$old" || return 1; fi
+  if ! mv "$src" "$dst"; then
+    [[ -e $old ]] && mv "$old" "$dst"
+    return 1
+  fi
+  rm -rf "$old"
+}
+
+_copy_helper() {
+  local src=$1
+  if [[ ! -f $src ]]; then
+    print "fefo: warning: $src missing; helpers not installed" >&2
+    return 0
+  fi
+  [[ $src == $helper_share/fefo.zsh ]] && return 0
+  mkdir -p "$helper_share" && cp "$src" "$helper_share/fefo.zsh"
+}
+
+url=${FEFO_INSTALL_TARBALL:-https://codeload.github.com/campanafernando/FEFO/tar.gz/$ref}
+
+# --update: replace $FEFO_HOME with the tarball. No prompts, no ~/.zshrc edits,
+# no component installs, no ~/.config/fefo writes; refuses a git checkout.
+if (( update )); then
+  target=${FEFO_HOME:-}
+  [[ -z $target && $dir_set == 1 ]] && target=$dir
+  # A piped install.sh runs this script from a temp extraction; the marker names the real install.
+  if [[ -z $target && -r $marker ]]; then
+    dl=$(<"$marker")
+    [[ -n $dl && -f $dl/bin/fefo ]] && target=$dl
+  fi
+  [[ -z $target ]] && target=${0:A:h}
+  [[ -f $target/bin/fefo ]] || { print "fefo: not a FEFO install: $target" >&2; exit 1; }
+  [[ -e $target/.git ]] && { print "fefo: $target is a git checkout; update it with git" >&2; exit 1; }
+  tmpd=$(mktemp -d "${target:h}/.fefo.update.XXXXXX") || exit 1
+  if ! _fetch "$url" "$tmpd.tgz" || ! tar -xzf "$tmpd.tgz" --strip-components=1 -C "$tmpd"; then
+    rm -rf "$tmpd" "$tmpd.tgz"
+    print "fefo: update of FEFO ($ref) failed to download" >&2
+    exit 1
+  fi
+  rm -f "$tmpd.tgz"
+  if [[ ! -f $tmpd/bin/fefo ]] || ! _swap "$tmpd" "$target"; then
+    rm -rf "$tmpd"
+    print "fefo: update failed; $target left as it was" >&2
+    exit 1
+  fi
+  chmod +x "$target/bin/fefo" 2>/dev/null || true
+  [[ -f $helper_share/fefo.zsh ]] && _copy_helper "$target/share/fefo.zsh"
+  print "FEFO updated."
+  "$target/bin/fefo" --version || true
+  exit 0
+fi
 
 if (( uninstall == 0 )) && ! whence -p opencode >/dev/null 2>&1; then
   print "opencode not found. Install the latest OpenCode first:" >&2
@@ -148,21 +206,17 @@ if [[ -n $from_dir ]]; then
 else
   mkdir -p "${dir:h}"
   tmpd=$(mktemp -d "${dir:h}/.fefo.XXXXXX") || exit 1
-  url=https://codeload.github.com/campanafernando/FEFO/tar.gz/$ref
-  if whence -p curl >/dev/null 2>&1; then
-    curl -fsSL "$url" | tar -xz --strip-components=1 -C "$tmpd"
-  elif whence -p wget >/dev/null 2>&1; then
-    wget -qO- "$url" | tar -xz --strip-components=1 -C "$tmpd"
-  else
-    rm -rf "$tmpd"; print "fefo: curl or wget required" >&2; exit 1
+  if ! _fetch "$url" "$tmpd.tgz" || ! tar -xzf "$tmpd.tgz" --strip-components=1 -C "$tmpd"; then
+    rm -rf "$tmpd" "$tmpd.tgz"
+    print "fefo: download of FEFO ($ref) failed" >&2
+    exit 1
   fi
-  if (( ${pipestatus[1]} != 0 || ${pipestatus[2]} != 0 )) || [[ ! -f $tmpd/bin/fefo ]]; then
-    rm -rf "$tmpd"; print "fefo: download of FEFO ($ref) failed" >&2; exit 1
+  rm -f "$tmpd.tgz"
+  if [[ ! -f $tmpd/bin/fefo ]] || ! _swap "$tmpd" "$dir"; then
+    rm -rf "$tmpd"
+    print "fefo: install failed" >&2
+    exit 1
   fi
-  rm -rf "$dir.old"
-  [[ -e $dir ]] && mv "$dir" "$dir.old"
-  mv "$tmpd" "$dir"
-  rm -rf "$dir.old"
   FEFO_HOME=${dir:A}
   print -r -- "$FEFO_HOME" > "$marker"
 fi
@@ -173,15 +227,7 @@ mkdir -p "$_bin_dir"
 ln -sf "$FEFO_HOME/bin/fefo" "$_bin_dir/fefo"
 
 # copy shipped helper next to the CLI home; zshrc sources THAT copy
-mkdir -p "$helper_share"
-helper_src=$FEFO_HOME/share/fefo.zsh
-if [[ $helper_src != $helper_share/fefo.zsh ]]; then
-  if [[ -f $helper_src ]]; then
-    cp "$helper_src" "$helper_share/fefo.zsh"
-  else
-    print "fefo: warning: $helper_src missing; helpers not installed" >&2
-  fi
-fi
+_copy_helper "$FEFO_HOME/share/fefo.zsh"
 
 rc="$HOME/.zshrc"
 touch "$rc" 2>/dev/null || true
@@ -194,7 +240,6 @@ _remove_zshrc_block "$rc"
 } >> "$rc"
 
 _run_component() {
-  local name=$1; shift
   local cmd="$*"
   if (( dry == 1 )); then
     print "DRY: $cmd"
@@ -213,11 +258,6 @@ _component_yes() {
   fi
 }
 
-if ! whence -p codegraph >/dev/null 2>&1; then
-  if _component_yes "codegraph — optional (off by default in workspaces)"; then
-    _run_component codegraph "curl -fsSL https://raw.githubusercontent.com/colbymchenry/codegraph/main/install.sh | sh"
-  fi
-fi
 if _component_yes "browse"; then
   _run_component browse "curl -fsSL https://opencode.ai/browse/install | bash"
 fi
@@ -227,139 +267,6 @@ fi
 if _component_yes "caveman"; then
   _run_component caveman "mkdir -p \"\$HOME/.agents/skills/caveman\" && curl -fsSL https://raw.githubusercontent.com/juliusbrussee/caveman/main/skills/caveman/SKILL.md -o \"\$HOME/.agents/skills/caveman/SKILL.md\""
 fi
-
-mode=""
-submodel=""
-if (( cheap == 1 )); then
-  mode=cheap
-elif [[ -n $model_flag ]]; then
-  mode=default
-  submodel=$model_flag
-elif [[ -n ${FEFO_MODE:-} ]]; then
-  mode=${FEFO_MODE}
-  [[ -n ${FEFO_MODEL:-} ]] && submodel=${FEFO_MODEL}
-else
-  if _has_tty; then
-    print "Subagent models:" >&2
-    print "[1] cheap — orchestrator picks the strongest free model (default)" >&2
-    print "[2] default — you pick one model now" >&2
-    _read_line "Choice [1]: "
-    if [[ $REPLY == 2 ]]; then
-      mode=default
-      while true; do
-        _read_line "Search query (Enter for all): "
-        q=$REPLY
-        models=$(opencode models 2>/dev/null)
-        if [[ -n $q ]]; then
-          matches=(${(f)"$(print -r -- "$models" | grep -i -- "$q")"})
-        else
-          matches=(${(f)models})
-        fi
-        if (( ${#matches} > 30 )); then
-          matches=("${matches[1,30]}")
-        fi
-        if (( ${#matches} == 0 )); then
-          print "no matches" >&2
-          continue
-        fi
-        i=1
-        for m in "${matches[@]}"; do
-          print "  $i) $m" >&2
-          (( i++ ))
-        done
-        _read_line "number, new search, or Enter to cancel: "
-        if [[ -z $REPLY ]]; then
-          mode=cheap
-          break
-        fi
-        if [[ $REPLY == <-> ]] && (( REPLY >= 1 && REPLY <= ${#matches} )); then
-          submodel=${matches[REPLY]}
-          break
-        fi
-        q=$REPLY
-      done
-    else
-      mode=cheap
-    fi
-  else
-    mode=cheap
-  fi
-fi
-[[ -z $mode ]] && mode=cheap
-
-fallback=${fallback_flag:-}
-if [[ -z $fallback ]] && _has_tty; then
-  _read_line "Fallback model (Enter = auto): "
-  fallback=$REPLY
-fi
-[[ -z $fallback ]] && fallback=auto
-
-agents_mode=""
-if (( ai_agents == 1 )); then
-  agents_mode=ai
-elif (( default_agents == 1 )); then
-  agents_mode=default
-elif [[ -n ${FEFO_AGENTS:-} ]]; then
-  agents_mode=${FEFO_AGENTS}
-else
-  if _has_tty; then
-    print "Agents: [1] default set (recommended offline) [2] AI-scoped with a free model" >&2
-    _read_line "Choice [1]: "
-    if [[ $REPLY == 2 ]]; then
-      agents_mode=ai
-    else
-      agents_mode=default
-    fi
-  else
-    agents_mode=default
-  fi
-fi
-[[ -z $agents_mode ]] && agents_mode=default
-
-ai_model=""
-if [[ $agents_mode == ai ]]; then
-  if [[ -n $submodel ]]; then
-    ai_model=$submodel
-  elif [[ -n ${FEFO_MODEL:-} ]]; then
-    ai_model=${FEFO_MODEL}
-  else
-    ai_model=$(opencode models 2>/dev/null | grep -- '-free' | head -1)
-  fi
-fi
-
-config_dir=${XDG_CONFIG_HOME:-$HOME/.config}/fefo
-mkdir -p "$config_dir"
-config_file=$config_dir/config.zsh
-touch "$config_file" 2>/dev/null || true
-
-keys=(subagents fallback agents)
-[[ -n $ai_model ]] && keys+=(ai-model)
-
-tmp=${config_file}.tmp
-: > "$tmp"
-while IFS= read -r line || [[ -n $line ]]; do
-  trimmed=${line#"${line%%[![:space:]]*}"}
-  w=${trimmed%% *}
-  skip=0
-  for k in "${keys[@]}"; do
-    if [[ $w == $k ]]; then skip=1; break; fi
-  done
-  (( skip == 0 )) && print -r -- "$line" >> "$tmp"
-done < "$config_file"
-mv "$tmp" "$config_file"
-
-{
-  if [[ $mode == cheap ]]; then
-    print "subagents cheap"
-  else
-    print "subagents default $submodel"
-  fi
-  print "fallback $fallback"
-  print "agents $agents_mode"
-  [[ -n $ai_model ]] && print "ai-model $ai_model"
-} >> "$config_file"
-
-"$FEFO_HOME/bin/fefo" doctor || true
 
 print ""
 print "FEFO installed."

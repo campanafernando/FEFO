@@ -10,39 +10,40 @@ _fefo_git_root() {
   print -r -- "${out:A}"
 }
 
-_fefo_scan_repos() {
+_fefo_scan_nested() {
   emulate -L zsh
   setopt local_options extended_glob no_unset pipe_fail typeset_silent
-  local dir=${1:-.}
-  dir=${dir:A}
-  local ws=${FEFO_WS:-}
-  local -a candidates
-  local d
-  for d in "$dir"/*(N/); do
-    candidates+=("$d")
+  local root=${1:A}
+  local -a out=()
+  local d1 d2
+  for d1 in "$root"/*(N/); do
+    case ${d1:t} in
+      node_modules|.venv|venv|dist|build|coverage|.git) continue ;;
+    esac
+    [[ -e $d1/.git ]] && out+=("$d1")
+    for d2 in "$d1"/*(N/); do
+      case ${d2:t} in
+        node_modules|.venv|venv|dist|build|coverage|.git) continue ;;
+      esac
+      [[ -e $d2/.git ]] && out+=("$d2")
+    done
   done
-  local parent=${dir:h}
-  for d in "$parent"/*(N/); do
-    [[ "$d" == "$dir" ]] && continue
-    candidates+=("$d")
-  done
-  local -A seen=()
-  local -a result=()
-  local gr
-  for d in "${candidates[@]}"; do
-    [[ -d $d ]] || continue
-    [[ -n $ws && "$d" == "$ws" ]] && continue
-    gr=""
-    gr=$(_fefo_git_root "$d") || continue
-    [[ -n $ws && "$gr" == "$ws" ]] && continue
-    if [[ -z ${seen["$gr"]:-} ]]; then
-      seen["$gr"]=1
-      result+=("$gr")
-    fi
-  done
-  if (( ${#result} )); then
-    print -r -- "${(F)result}" | sort -u
-  fi
+  out=(${(ou)out})
+  (( ${#out} )) && print -r -- "${(F)out}"
+  return 0
+}
+
+_fefo_repo_active() {
+  emulate -L zsh
+  setopt local_options extended_glob no_unset pipe_fail typeset_silent
+  local dir=${1:A}
+  local days=${2:-90}
+  local ts
+  ts=$(git -C "$dir" for-each-ref --sort=-committerdate --count=1 --format='%(committerdate:unix)' refs 2>/dev/null) || return 1
+  [[ $ts == <-> ]] || return 1
+  local now
+  now=$(date +%s) || return 1
+  (( ts >= now - days * 86400 ))
 }
 
 _fefo_detect_stack() {

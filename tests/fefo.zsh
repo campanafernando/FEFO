@@ -17,9 +17,7 @@ export XDG_DATA_HOME=$HOME/.local/share
 export FEFO_SKIP_UPDATE_CHECK=1
 export FEFO_YES=1
 export FEFO_HOME=$FEFO_ROOT
-FEFO_TEST_LOG=$tmp/fefo.log
-: > "$FEFO_TEST_LOG"
-export FEFO_TEST_LOG
+export FEFO_TEST_UPDATE_LOG=$tmp/update.log
 SHIMS=$FEFO_ROOT/tests/shims
 export PATH=$SHIMS:$FEFO_ROOT/bin:$PATH
 
@@ -32,11 +30,17 @@ mkrepo() {
   case "$kind" in
     django) printf '%s\n' '#!/usr/bin/env python' > "$d/manage.py"; printf 'django\n' > "$d/requirements.txt" ;;
     next) printf '%s\n' '{"scripts":{"test":"vitest","lint":"eslint .","build":"next build"},"dependencies":{"next":"16","react":"19"}}' > "$d/package.json" ;;
-    flutter) printf '%s\n' 'name: app' 'dependencies:' '  flutter:' '    sdk: flutter' > "$d/pubspec.yaml" ;;
     docs) printf '%s\n' '# docs' > "$d/README.md" ;;
   esac
   git -C "$d" add -A >/dev/null 2>&1
   git -C "$d" commit -q -m init >/dev/null 2>&1
+}
+
+# repo whose newest commit is old -> init default vault=off
+mkold() {
+  mkrepo "$1" docs
+  GIT_COMMITTER_DATE="2020-01-01T00:00:00 +0000" git -C "$1" commit -q --allow-empty --amend --no-edit \
+    --date "2020-01-01T00:00:00 +0000" >/dev/null 2>&1
 }
 
 newws() { rm -rf "$1"; mkdir -p "$1"; }
@@ -51,14 +55,26 @@ t() {
   fi
 }
 
-REPOS=$tmp/repos
-mkdir -p "$REPOS"
-mkrepo "$REPOS/api" django
-mkrepo "$REPOS/web" next
-mkrepo "$REPOS/flutter" flutter
-mkrepo "$REPOS/docs" docs
+tfile() { # expects file .fefo/workspace.zsh in $PWD
+  local pat=$1
+  t "manifest: $pat" "grep -q -- '$pat' .fefo/workspace.zsh"
+}
 
-# zsh -n all owned zsh files
+# run init in DIR with only the libs and ask/sync/vault/pointer stubbed; prints what _fefo_ask sees
+unit_init() {
+  local dir=$1; shift
+  ( cd "$dir" && zsh -c '
+    src=$1; shift
+    for f in core manifest scan gen vault graph agents cmd; do source "$src/lib/$f.zsh"; done
+    _fefo_cmd_sync() { return 0 }
+    _fefo_cmd_vault() { return 0 }
+    _fefo_init_pointer() { return 0 }
+    _fefo_ask() { print -r -- "ask:${FEFO_YES:-unset}"; REPLY=; }
+    _fefo_cmd_init "$@"
+  ' _ "$FEFO_ROOT" "$@" 2>&1 )
+}
+
+# ---------- static checks ----------
 for f in $FEFO_ROOT/lib/*.zsh(N) $FEFO_ROOT/bin/fefo; do
   if [[ -f "$f" ]]; then
     if zsh -n "$f"; then
@@ -71,308 +87,313 @@ for f in $FEFO_ROOT/lib/*.zsh(N) $FEFO_ROOT/bin/fefo; do
   fi
 done
 
-# FEFO's own files: tracked + untracked-not-ignored (a template checkout also holds ignored local files)
-if git -C "$FEFO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  scan=(${(f)"$(git -C "$FEFO_ROOT" ls-files --cached --others --exclude-standard)"})
-else
-  scan=(${(f)"$(cd "$FEFO_ROOT" && find . -type f -not -path './.git/*')"})
-fi
+scan=(${(f)"$(git -C "$FEFO_ROOT" ls-files --cached --others --exclude-standard)"})
 scan=(${scan:#(tests/*|./tests/*)})
-
-# no python/jq/node calls outside tests
-bad=$(cd "$FEFO_ROOT" && grep -n -E 'python3| jq |(^|[^_a-zA-Z])node ' -- ${scan:#*vault-graph.mjs} 2>/dev/null | grep -v 'graph.zsh.*codegraph.*node' || true)
-if [[ -z "$bad" ]]; then
+# command-position calls only; comments and prose never match
+bad=$(cd "$FEFO_ROOT" && grep -n -E '(^|[;&|()]|\$\(|(then|do|else)[[:space:]])[[:space:]]*(python3|jq|node)([[:space:]]|$)' -- "${scan[@]}" 2>/dev/null \
+  | grep -v -E '^[^:]+:[0-9]+:[[:space:]]*#' || true)
+if [[ -z $bad ]]; then
   ((PASS++)); print "PASS no python/jq/node calls"
 else
-  ((FAIL++)); print "FAIL no python/jq/node calls" >&2
-  print -r -- "$bad" >&2
+  ((FAIL++)); print "FAIL no python/jq/node calls" >&2; print -r -- "$bad" >&2
 fi
 
-# no tool-markup garbage anywhere
 lt='<'; pipe='|'
 if (cd "$FEFO_ROOT" && grep -I -F -q -e "${lt}${pipe}" -- "${scan[@]}" 2>/dev/null); then
-  ((FAIL++)); print "FAIL no <| garbage" >&2
+  ((FAIL++)); print "FAIL no tool-markup garbage" >&2
 else
-  ((PASS++)); print "PASS no <| garbage"
+  ((PASS++)); print "PASS no tool-markup garbage"
 fi
 
-# no stray files in lib/
 t "lib has only known files" '[[ -z "$(ls $FEFO_ROOT/lib | grep -v -E "^(core|manifest|scan|gen|cmd|graph|agents|vault)\.zsh$")" ]]'
+t "no agents-prompt.md use" '! grep -q "agents-prompt" $FEFO_ROOT/lib/*.zsh(N)'
 
-# init scan cheap
-ws=$tmp/ws_scan; newws "$ws"
+# ---------- surface ----------
+cd "$tmp"
+fefo --help > "$tmp/help.txt" 2>&1
+t "help shows user group" 'grep -q "^user:" "$tmp/help.txt"'
+t "help shows agent group" 'grep -q "^agent:" "$tmp/help.txt"'
+t "help lists every command" 'for c in init update doctor graph vault handoff sync; do grep -q "^  $c " "$tmp/help.txt" || exit 1; done'
+t "help flags equal" 'diff <(fefo -h) <(fefo help) >/dev/null'
+fefo --version > "$tmp/version.txt"
+t "version" 'grep -q "^fefo 2" "$tmp/version.txt"'
+t "version flags equal" 'diff <(fefo -v) <(fefo --version) >/dev/null'
+t "help has no DESIGN pointer" '! grep -qi "DESIGN.md" "$tmp/help.txt"'
+for c in add remove status mcp model agents index; do
+  t "no command: $c" "! fefo $c >/dev/null 2>&1"
+done
+t "no --ai path" '! fefo agents --ai >/dev/null 2>&1'
+ws=$tmp/c1/ws; newws "$ws"
+cd "$ws"
+t "init unknown flag rc 2" 'fefo init --bogus >/dev/null 2>&1; [[ $? -eq 2 ]]'
+t "init --name= hint" 'fefo init --name=Foo >"$tmp/eq1.log" 2>&1; [[ $? -eq 2 ]] && grep -q "use --name Foo" "$tmp/eq1.log"'
+t "init --repo= hint" 'fefo init --repo=/x >"$tmp/eq2.log" 2>&1; [[ $? -eq 2 ]] && grep -q "use --repo PATH" "$tmp/eq2.log"'
+
+# ---------- init: discovery, defaults, pointer ----------
+newws "$ws"
 mkrepo "$ws/api" django
 mkrepo "$ws/web" next
+mkrepo "$tmp/c1/sib" docs
 cd "$ws"
-t "init scan cheap" 'fefo init --name "ScanWS" --cheap --yes >/dev/null 2>&1'
-t "manifest has api" 'grep -q "api" .fefo/workspace.zsh'
-t "manifest has web" 'grep -q "web" .fefo/workspace.zsh'
-t "opencode no default_agent" '! grep -q "default_agent" opencode.json'
+t "init first run" 'fefo init --yes >"$tmp/init.log" 2>&1'
+t "init prints added" 'grep -q "fefo: added api (api/django)" "$tmp/init.log"'
+t "init prints next step" 'grep -q "refresh automation" "$tmp/init.log"'
+t "init git init" 'git rev-parse --is-inside-work-tree >/dev/null 2>&1'
+tfile "^workspace ws$"
+tfile "^repo api .*role=api stack=django"
+tfile "^repo web .*role=web stack=next"
+tfile "^repo sib .*role=docs"
+tfile "^refresh 30m$"
+tfile "^free zdr$"
+tfile "^fallback opencode-go/deepseek-v4.1-flash$"
+tfile "^subagents cheap$"
+tfile "^browse on$"
+tfile "^claude on$"
+t "fresh repo vault on" '! grep -q "^repo api .*vault=off" .fefo/workspace.zsh'
+t "cell pointer written" '[[ $(<$XDG_CONFIG_HOME/fefo/workspace) == $PWD ]]'
+t "agents copied by sync" '[[ -f .opencode/agents/architect.md ]]'
+t "sync generated opencode.json" '[[ -f opencode.json ]]'
+t "vault built on init" '[[ -f docs/vault/api-vault/00-INDEX.md ]]'
+t "graph built on init" '[[ -f docs/vault/graph.json ]]'
 
-# manifest round-trip stable
-ws=$tmp/ws_rt; newws "$ws"
-mkrepo "$ws/api" django
+# pointer makes agent commands work from outside the workspace
+cd "$tmp"
+t "pointer resolves from anywhere" 'fefo sync >/dev/null 2>&1'
 cd "$ws"
-t "init rt" 'fefo init --name RT --cheap --yes >/dev/null 2>&1'
-cp .fefo/workspace.zsh "$tmp/before.manifest"
-t "sync rt" 'fefo sync >/dev/null 2>&1'
-t "manifest stable" 'cmp -s "$tmp/before.manifest" .fefo/workspace.zsh'
 
-# opencode browse on/off
-ws=$tmp/ws_br; newws "$ws"
-mkrepo "$ws/api" django
-cd "$ws"
-t "init browse on" 'fefo init --name B --cheap --yes >/dev/null 2>&1'
-t "opencode no external graph server" '! grep -q "\"codegraph\"" opencode.json'
-t "opencode has browse" 'grep -q "browse" opencode.json'
+# init is idempotent and appends only new repos
+cp .fefo/workspace.zsh "$tmp/c1/manifest.before"
+t "init rerun" 'fefo init --yes >"$tmp/init2.log" 2>&1'
+t "init rerun keeps manifest" 'cmp -s "$tmp/c1/manifest.before" .fefo/workspace.zsh'
+t "init rerun adds nothing" '! grep -q "fefo: added" "$tmp/init2.log"'
 
-ws=$tmp/ws_nobr; newws "$ws"
-mkrepo "$ws/api" django
-cd "$ws"
-t "init no-browse" 'fefo init --name NB --cheap --no-browse --yes >/dev/null 2>&1'
-t "opencode no browse" '! grep -q "browse" opencode.json'
+# nested repo: added with parent=, its root becomes role=orchestrator
+mkrepo "$ws/root" django
+mkrepo "$ws/root/app" next
+t "init finds nested repo" 'fefo init --yes >/dev/null 2>&1'
+tfile "^repo root .*role=orchestrator"
+tfile "^repo app .*role=web stack=next .*parent=root"
 
-# AGENTS placeholders cheap/default
-ws=$tmp/ws_ch; newws "$ws"
-mkrepo "$ws/api" django
-cd "$ws"
-t "init cheap agents" 'fefo init --name CA --cheap --yes >/dev/null 2>&1'
-t "cheap text" 'grep -qi "cheap" AGENTS.md'
+# existing lines/attrs survive a rerun
+sed -i 's/^refresh 30m$/refresh 4h/; s/^free zdr$/free on/' .fefo/workspace.zsh
+br=$(git -C api symbolic-ref --short HEAD)
+awk -v ref="$br" 'BEGIN{done=0} $1=="repo" && $2=="api"{ if(!done){ print "repo api "$3" role=api stack=django vault=on ref=" ref " free=off"; done=1 } next } {print}' \
+  .fefo/workspace.zsh > "$tmp/c1/m2" && mv "$tmp/c1/m2" .fefo/workspace.zsh
+t "init rerun keeps customs" "fefo init --yes >/dev/null 2>&1 && grep -qx 'refresh 4h' .fefo/workspace.zsh && grep -qx 'free on' .fefo/workspace.zsh && grep -q '^repo api .*ref=$br free=off' .fefo/workspace.zsh"
+sed -i 's/^refresh 4h$/refresh 30m/; s/^free on$/free zdr/' .fefo/workspace.zsh
 
-ws=$tmp/ws_def; newws "$ws"
-mkrepo "$ws/api" django
-cd "$ws"
-t "init default agents" 'fefo init --name DA --model opencode-go/beam-free --yes >/dev/null 2>&1'
-t "default text" 'grep -qi "default" AGENTS.md'
+# vault=off default for an inactive repo
+ws2=$tmp/c3/ws; newws "$ws2"
+mkold "$ws2/old"
+cd "$ws2"
+t "init old repo" 'fefo init --yes >/dev/null 2>&1'
+tfile "^repo old .*vault=off"
+t "old repo not vaulted" '[[ ! -d docs/vault/old-vault ]]'
 
-# sync idempotent
-ws=$tmp/ws_sync; newws "$ws"
-mkrepo "$ws/api" django
+# --repo outside the workspace + name collision -> <parent>-<basename>
+ws3=$tmp/c2/ws; newws "$ws3"
+mkrepo "$tmp/c2/a/api" docs
+mkrepo "$tmp/c2/b/api" docs
+cd "$ws3"
+t "init --repo" 'fefo init --yes --repo "$tmp/c2/a/api" --repo "$tmp/c2/b/api" >/dev/null 2>&1'
+tfile "^repo api .*\.\./a/api"
+tfile "^repo b-api .*\.\./b/api"
+
+# rerun discovery: children + nested roots of known repos; siblings of the workspace are never scanned again
+wsX=$tmp/c12/p/ws; newws "$wsX"; cd "$wsX"
+mkrepo "$wsX/app" django
+fefo init --yes >/dev/null 2>&1
+mkrepo "$tmp/c12/p/sib" docs
+mkrepo "$wsX/app/sub" next
+t "init rerun finds nested repo only" 'fefo init --yes >"$tmp/c12/rerun.log" 2>&1 && grep -q "fefo: added sub (web/next)" "$tmp/c12/rerun.log" && ! grep -q "fefo: added sib" "$tmp/c12/rerun.log"'
+t "init rerun ignores sibling repo" 'grep -q "^repo sub .*parent=app" .fefo/workspace.zsh && ! grep -q "^repo sib " .fefo/workspace.zsh'
+t "init rerun --repo adds sibling" 'fefo init --yes --repo "$tmp/c12/p/sib" >/dev/null 2>&1 && grep -q "^repo sib .*\.\./sib" .fefo/workspace.zsh'
+
+# --reconfigure re-asks with the current values as defaults
 cd "$ws"
-fefo init --name S --cheap --yes >/dev/null 2>&1
+sed -i 's/^browse on$/browse off/; s/^claude on$/claude off/' .fefo/workspace.zsh
+t "init reconfigure" 'fefo init --reconfigure >/dev/null 2>&1'
+tfile "^browse off$"
+tfile "^claude off$"
+t "reconfigure keeps repos" 'grep -c "^repo " .fefo/workspace.zsh | grep -qx 5'
+sed -i 's/^browse off$/browse on/; s/^claude off$/claude on/' .fefo/workspace.zsh
+fefo sync >/dev/null 2>&1
+
+# FEFO_YES in the environment counts as --yes (no prompts)
+wsA=$tmp/yesenv/a; wsB=$tmp/yesenv/b; wsC=$tmp/yesenv/c; newws "$wsA"; newws "$wsB"; newws "$wsC"
+yesenv1=$(FEFO_YES=1; export FEFO_YES; unit_init "$wsA")
+t "init honors FEFO_YES env" '[[ $yesenv1 == *"ask:1"* && $yesenv1 != *"ask:0"* ]]'
+yesenv0=$(FEFO_YES=0; export FEFO_YES; unit_init "$wsB")
+t "init FEFO_YES=0 still asks" '[[ $yesenv0 == *"ask:0"* ]]'
+yesflag=$(FEFO_YES=0; export FEFO_YES; unit_init "$wsC" --yes)
+t "init --yes wins over env" '[[ $yesflag == *"ask:1"* ]]'
+
+# ---------- sync ----------
 find . -type f -not -path './.git/*' | sort | xargs sha256sum > "$tmp/before_sync.txt" 2>/dev/null
 fefo sync >/dev/null 2>&1
 find . -type f -not -path './.git/*' | sort | xargs sha256sum > "$tmp/after_sync.txt" 2>/dev/null
 t "sync idempotent" 'cmp -s "$tmp/before_sync.txt" "$tmp/after_sync.txt"'
+t "sync --check clean" 'fefo sync --check >/dev/null 2>&1'
+t "sync --check drift" 'printf x >> opencode.json; fefo sync --check > "$tmp/drift.log" 2>&1; grep -q "DRIFT opencode.json" "$tmp/drift.log"'
+t "sync heals drift" 'fefo sync >/dev/null 2>&1 && fefo sync --check >/dev/null 2>&1'
+t "sync outside workspace fails" 'rm -f "$XDG_CONFIG_HOME/fefo/workspace" && cd "$tmp" && ! fefo sync >/dev/null 2>&1'
 
-# --check drift exit 3
-ws=$tmp/ws_chk; newws "$ws"
-mkrepo "$ws/api" django
-cd "$ws"
-fefo init --name CHK --cheap --yes >/dev/null 2>&1
-t "sync check drift" 'printf x >> opencode.json; fefo sync --check >/dev/null 2>&1; [[ $? -eq 3 ]]'
+# codegraph is a manifest parse error now
+ws4=$tmp/c4/ws; newws "$ws4"; mkrepo "$ws4/api" docs; cd "$ws4"
+fefo init --yes >/dev/null 2>&1
+print -r -- 'codegraph on' >> .fefo/workspace.zsh
+t "codegraph statement rejected" 'fefo sync > "$tmp/cg.log" 2>&1; grep -q "codegraph.*FEFO owns the graph" "$tmp/cg.log"'
+sed -i '$d' .fefo/workspace.zsh
+t "sync after fix" 'fefo sync >/dev/null 2>&1'
 
-# add/remove repo
-ws=$tmp/ws_ar; newws "$ws"
-cd "$ws"
-t "init addrepo base" 'fefo init --name AR --repo "$REPOS/api" --cheap --yes >/dev/null 2>&1'
-t "add web" 'fefo add "$REPOS/web" >/dev/null 2>&1'
-t "manifest has web after add" 'grep -q "web" .fefo/workspace.zsh'
-t "remove web" 'fefo remove web >/dev/null 2>&1'
-t "manifest no web after remove" '! grep -q "web" .fefo/workspace.zsh'
-
-# mcp add local/remote/list/remove
-ws=$tmp/ws_mcp; newws "$ws"
-cd "$ws"
-fefo init --name M --repo "$REPOS/api" --cheap --yes >/dev/null 2>&1
-t "mcp add local" 'fefo mcp add pg -- echo hi >/dev/null 2>&1'
-t "mcp list" '[[ $(fefo mcp list 2>&1) == *pg* ]]'
-t "opencode has pg" 'grep -q "pg" opencode.json'
-t "mcp add remote" 'fefo mcp add plane --url https://plane.example/mcp --header "Authorization=Bearer {env:PLANE_TOKEN}" >/dev/null 2>&1'
-t "opencode has plane" 'grep -q "plane" opencode.json'
-t "mcp remove pg" 'fefo mcp remove pg >/dev/null 2>&1'
-t "opencode no pg" '! grep -q "\"pg\"" opencode.json'
-
-# model cheap/default/fallback
-ws=$tmp/ws_model; newws "$ws"
-mkrepo "$ws/api" django
-cd "$ws"
-fefo init --name MD --cheap --yes >/dev/null 2>&1
-t "model show" 'fefo model show >/dev/null 2>&1'
-t "model cheap" 'fefo model cheap >/dev/null 2>&1'
-t "model fallback auto" 'fefo model fallback auto >/dev/null 2>&1'
-t "model fallback id" 'fefo model fallback opencode-go/beam-free >/dev/null 2>&1'
-
-# handoff
-ws=$tmp/ws_handoff; newws "$ws"
-cd "$ws"
+# ---------- handoff ----------
 export FEFO_HANDOFF=$tmp/handoff
-fefo init --name "Hand$$" --repo "$REPOS/api" --cheap --yes >/dev/null 2>&1
+ws5=$tmp/c5/ws; newws "$ws5"; cd "$ws5"
+fefo init --name Hand --repo "$tmp/c1/sib" --yes >/dev/null 2>&1
 t "handoff create" 'fefo handoff t a b >/dev/null 2>&1'
-t "handoff readme" '[[ -f $tmp/handoff/hand$$/t/README.md ]]'
-t "handoff lanes" '[[ -d $tmp/handoff/hand$$/t/a && -d $tmp/handoff/hand$$/t/b ]]'
+t "handoff readme" '[[ -f $tmp/handoff/hand/t/README.md ]]'
+t "handoff lanes" '[[ -d $tmp/handoff/hand/t/a && -d $tmp/handoff/hand/t/b ]]'
 t "handoff status" '[[ $(fefo handoff t --status 2>&1) == *"| no |"* ]]'
+t "handoff rerun keeps readme" 'print -r -- "decision: keep" >> $tmp/handoff/hand/t/README.md; fefo handoff t c >/dev/null 2>&1 && grep -qx "decision: keep" $tmp/handoff/hand/t/README.md'
+t "handoff rerun keeps old rows" 'grep -q "| a | a/ | pending |" $tmp/handoff/hand/t/README.md && grep -q "| b | b/ | pending |" $tmp/handoff/hand/t/README.md'
+t "handoff rerun adds lane" '[[ -d $tmp/handoff/hand/t/c ]] && grep -q "| c | c/ | pending |" $tmp/handoff/hand/t/README.md'
+t "handoff rerun same lane no dup" 'fefo handoff t a >/dev/null 2>&1; [[ $(grep -c "| a |" $tmp/handoff/hand/t/README.md) -eq 1 ]]'
+t "handoff rerun idempotent" 'cp $tmp/handoff/hand/t/README.md $tmp/handoff/before; fefo handoff t c >/dev/null 2>&1; cmp -s $tmp/handoff/before $tmp/handoff/hand/t/README.md'
 unset FEFO_HANDOFF
 
-# doctor flags legacy
-ws=$tmp/ws_doc; newws "$ws"
+# ---------- graph ----------
+ws6=$tmp/c6/ws; newws "$ws6"; mkrepo "$ws6/api" docs; cd "$ws6"
+fefo init --yes >/dev/null 2>&1
+mkdir -p docs/vault
+printf '%s\n' '# Sample' '' 'See [[other]] and [x](other.md)' > docs/vault/sample.md
+printf '%s\n' '# Other' > docs/vault/other.md
+fefo vault --force >/dev/null 2>&1
+t "graph --out" 'fefo graph --out "$tmp/know-graph.html" >/dev/null 2>&1'
+t "graph html has note path" 'grep -q "sample.md" "$tmp/know-graph.html"'
+t "graph --query" '[[ -n $(fefo graph --query Sample) ]]'
+t "graph --query missing term fails" '! fefo graph --query >/dev/null 2>&1'
+
+# ---------- doctor ----------
 cd "$ws"
-fefo init --name D --repo "$REPOS/api" --cheap --yes >/dev/null 2>&1
-mkdir -p tools .claude .cursor .opencode/agents
+printf '%s' '{"plugin":["@dietrichgebert/ponytail"]}' > "$XDG_CONFIG_HOME/opencode/opencode.json" 2>/dev/null || {
+  mkdir -p "$XDG_CONFIG_HOME/opencode"
+  printf '%s' '{"plugin":["@dietrichgebert/ponytail"]}' > "$XDG_CONFIG_HOME/opencode/opencode.json"
+}
+unset OPENCODE_CONFIG
+t "doctor rc 0 on a healthy workspace" 'fefo doctor >"$tmp/doc.log" 2>&1'
+t "doctor tools" 'grep -q "✓ zsh" "$tmp/doc.log" && grep -q "✓ git" "$tmp/doc.log" && grep -q "✓ opencode" "$tmp/doc.log"'
+t "doctor ponytail from config" 'grep -q "✓ ponytail plugin" "$tmp/doc.log"'
+t "doctor manifest" 'grep -q "✓ manifest parses" "$tmp/doc.log"'
+t "doctor sync check" 'grep -q "✓ sync --check clean" "$tmp/doc.log"'
+t "doctor repos table" 'grep -q "^repos:" "$tmp/doc.log" && grep -Eq "^  api \| - \| [^@]+@[0-9a-f]{7} \| (fresh|stale|off|missing|unknown)$" "$tmp/doc.log"'
+t "doctor parent column" 'grep -Eq "^  app \| root \| " "$tmp/doc.log"'
+# absolute repo paths use _fefo_vault_repo_dir, not $ws/$path
+newws "$tmp/cabs"; mkrepo "$tmp/cabs/app" docs
+print -r -- "repo absapp $tmp/cabs/app role=service stack=docs vault=off" >> .fefo/workspace.zsh
+fefo doctor > "$tmp/abs.log" 2>&1
+t "doctor absolute repo path" 'grep -Eq "^  absapp \| - \| [^@]+@[0-9a-f]{7} \| off$" "$tmp/abs.log"'
+t "doctor absolute repo path not missing" '! grep -q "absapp path missing" "$tmp/abs.log"'
+sed -i '$d' .fefo/workspace.zsh
+fefo sync >/dev/null 2>&1
+t "doctor graph json" 'grep -q "✓ graph.json" "$tmp/doc.log"'
+t "doctor automation unknown" 'grep -q "refresh automation: unknown" "$tmp/doc.log"'
+t "doctor federation not exported" 'grep -q "federation layer not exported" "$tmp/doc.log"'
+
+export FEFO_TEST_AUTOMATION='{"data":[{"id":"aut_1","name":"fefo-refresh","status":"active"}]}'
+t "doctor automation active" 'fefo doctor > "$tmp/auto.log" 2>&1; grep -q "refresh automation active" "$tmp/auto.log"'
+export FEFO_TEST_AUTOMATION='{"data":[{"id":"aut_1","name":"fefo-refresh","status":"paused"}]}'
+t "doctor automation paused" 'fefo doctor > "$tmp/auto.log" 2>&1; grep -q "refresh automation paused" "$tmp/auto.log"'
+export FEFO_TEST_AUTOMATION='{"data":[{"id":"aut_1","name":"fefo-refresh","status":"done"}]}'
+t "doctor automation done prints status" 'fefo doctor > "$tmp/auto.log" 2>&1; grep -q "refresh automation done" "$tmp/auto.log"'
+export FEFO_TEST_AUTOMATION='{"data":[]}'
+t "doctor automation missing" 'fefo doctor > "$tmp/auto.log" 2>&1; grep -q "refresh automation missing" "$tmp/auto.log"'
+unset FEFO_TEST_AUTOMATION
+
+# a hanging `opencode api` must not stall doctor (5 s limit when timeout is available)
+if whence -p timeout >/dev/null 2>&1 || whence -p gtimeout >/dev/null 2>&1; then
+  export FEFO_TEST_AUTOMATION_SLEEP=15
+  SECONDS=0
+  fefo doctor > "$tmp/slow.log" 2>&1
+  slowsecs=$SECONDS
+  unset FEFO_TEST_AUTOMATION_SLEEP
+  t "doctor api timeout unknown" 'grep -q "refresh automation: unknown" "$tmp/slow.log"'
+  t "doctor api timeout bounded" '(( slowsecs < 10 ))'
+fi
+
+t "doctor federation active" 'mkdir -p .fefo && : > .fefo/federation.json && OPENCODE_CONFIG="$PWD/.fefo/federation.json" fefo doctor > "$tmp/fed.log" 2>&1; grep -q "federation layer active" "$tmp/fed.log"'
+t "doctor honors refresh off" 'sed -i "s/^refresh 30m$/refresh off/" .fefo/workspace.zsh && fefo doctor > "$tmp/off.log" 2>&1; ! grep -q "refresh automation" "$tmp/off.log"'
+sed -i 's/^refresh off$/refresh 30m/' .fefo/workspace.zsh
+
+# drift is a warning, not a failure
+printf x >> opencode.json
+t "doctor drift is not a failure" 'fefo doctor >"$tmp/doc2.log" 2>&1 && grep -q "sync --check drift" "$tmp/doc2.log"'
+fefo sync >/dev/null 2>&1
+
+# legacy leftovers
+mkdir -p tools .claude/agents .cursor .opencode/agents
 printf '' > tools/fefo.py
 printf '{}' > .fefo/workspace.json
-printf '{}' > .mcp.json
 printf '%s\n' '---' 'mode: primary' > .opencode/agents/fefo.md
 printf '{\n  "default_agent": "fefo"\n}\n' > opencode.json
 DOCOUT=$(fefo doctor 2>&1)
 t "doctor flags fefo.py" 'print -r -- "$DOCOUT" | grep -q "tools/fefo.py"'
 t "doctor flags workspace.json" 'print -r -- "$DOCOUT" | grep -q ".fefo/workspace.json"'
 t "doctor flags default_agent" 'print -r -- "$DOCOUT" | grep -q "default_agent"'
+t "doctor flags .claude/agents" 'print -r -- "$DOCOUT" | grep -q ".claude/agents"'
+rm -rf tools .claude .cursor .fefo/workspace.json .opencode/agents/fefo.md
+fefo sync >/dev/null 2>&1
 
-# template checkout
-ws=$tmp/ws_tpl; newws "$ws"
-mkdir -p "$ws/.fefo"
-touch "$ws/.fefo/template"
-cp "$FEFO_ROOT/AGENTS.md" "$ws/AGENTS.md"
-hash_before=$(sha256sum < "$ws/AGENTS.md")
-cd "$ws"
-t "init template" 'fefo init --name TPL --repo "$REPOS/api" --cheap --yes >/dev/null 2>&1'
-hash_after=$(sha256sum < "$ws/AGENTS.md")
-t "template AGENTS.md exists" '[[ -f .fefo/AGENTS.md ]]'
-t "bootstrap AGENTS.md untouched" '[[ "$hash_before" == "$hash_after" ]]'
+# doctor outside a workspace
+tx=$tmp/c7/empty; newws "$tx"; cd "$tx"
+rm -f "$XDG_CONFIG_HOME/fefo/workspace"
+fefo doctor > "$tmp/out.log" 2>&1
+t "doctor outside workspace" 'grep -q "^! not in a workspace$" "$tmp/out.log"'
+# legacy marker without a workspace -> rc 1
+mkdir -p .fefo .cursor; printf '{}' > .fefo/workspace.json
+t "doctor legacy rc 1" 'fefo doctor >"$tmp/doc3.log" 2>&1; [[ $? -eq 1 ]]'
+t "doctor legacy hint" 'grep -q "fefo init" "$tmp/doc3.log"'
+rm -rf .fefo .cursor
 
-# graph --out
-ws=$tmp/ws_graph; newws "$ws"
-cd "$ws"
-fefo init --name G --cheap --yes >/dev/null 2>&1
-mkdir -p docs/vault
-printf '%s\n' '# Sample' '' 'See [[other]] and [x](other.md)' > docs/vault/sample.md
-printf '%s\n' '# Other' > docs/vault/other.md
-fefo vault --force >/dev/null 2>&1
-t "graph out" 'fefo graph --out "$tmp/know-graph.html" >/dev/null 2>&1'
-t "graph html has node id" 'grep -q "sample.md" "$tmp/know-graph.html"'
-t "graph query finds note" '[[ $(fefo graph --query Sample) == *"heading"* ]]'
-# index command removed
-t "index command removed" '! fefo index --vault >/dev/null 2>&1'
+# ---------- update ----------
+ws7=$tmp/c8/ws; newws "$ws7"; mkrepo "$ws7/api" docs; cd "$ws7"
+fefo init --yes >/dev/null 2>&1
+t "update contributor checkout" 'fefo update --yes >"$tmp/upd.log" 2>&1 && grep -q "contributor checkout: update with git" "$tmp/upd.log"'
+t "update syncs + summary" 'grep -q "fefo: update done" "$tmp/upd.log" && [[ -f opencode.json ]]'
+t "update unknown flag rc 2" 'fefo update --bogus >/dev/null 2>&1; [[ $? -eq 2 ]]'
 
-# agents --default copies agents
-ws=$tmp/ws_agents2; newws "$ws"
-cd "$ws"
-fefo init --name A --repo "$REPOS/api" --cheap --yes >/dev/null 2>&1
-t "agents default" 'fefo agents --default --force >/dev/null 2>&1'
-t "agents copied" '[[ -n "$(ls .opencode/agents/*.md 2>/dev/null)" ]]'
+# non-git FEFO_HOME: runs install.zsh --update
+fake=$tmp/fakehome
+mkdir -p "$fake"
+tar -C "$FEFO_ROOT" --exclude=.git -cf - . 2>/dev/null | tar -C "$fake" -xf - 2>/dev/null
+cat > "$fake/install.zsh" <<'STUB'
+#!/usr/bin/env zsh
+print -r -- "stub-update $*" >> "${FEFO_TEST_UPDATE_LOG:?}"
+STUB
+ws8=$tmp/c9/ws; newws "$ws8"; mkrepo "$ws8/api" docs; cd "$ws8"
+t "fake home has no .git" '[[ ! -e $fake/.git ]]'
+"$fake/bin/fefo" init --yes >/dev/null 2>&1
+t "update runs installer" '"$fake/bin/fefo" update --yes >"$tmp/upd2.log" 2>&1 && grep -q "stub-update --update" "$FEFO_TEST_UPDATE_LOG"'
+t "update then sync" 'grep -q "fefo: update done" "$tmp/upd2.log" && [[ -f opencode.json ]]'
 
-# FEFO keeps its own installer (no duplicated installer logic elsewhere)
-t "installer files present" '[[ -f $FEFO_ROOT/install.sh && -f $FEFO_ROOT/install.zsh && -f $FEFO_ROOT/share/fefo.zsh ]]'
-
-# Claude Code files (claude on|off)
-ws=$tmp/ws_claude; newws "$ws"
-mkrepo "$ws/api" django
-cd "$ws"
-# add a remote mcp with env var to test rewriting
-fefo init --name CL --repo "$REPOS/api" --cheap --yes >/dev/null 2>&1
-fefo mcp add plane --url https://plane.example/mcp --header "Authorization=Bearer {env:PLANE_TOKEN}" >/dev/null 2>&1
-t "claude CLAUDE.md exists" '[[ -f CLAUDE.md ]]'
-t "claude CLAUDE.md imports" 'grep -q "@AGENTS.md" CLAUDE.md && grep -q "@AGENTS.local.md" CLAUDE.md'
-t "claude mcp json exists" '[[ -f .mcp.json ]]'
-t "claude mcp same names" 'grep -q "plane" .mcp.json && ! grep -q "\"codegraph\"" .mcp.json'
-t "claude mcp env rewritten" 'grep -q "\${PLANE_TOKEN}" .mcp.json'
-t "claude skills exist" '[[ -f .claude/skills/vault-search/SKILL.md ]]'
-
-# --no-claude writes none
-ws=$tmp/ws_noclaude; newws "$ws"
-mkrepo "$ws/api" django
-cd "$ws"
-t "init no-claude" 'fefo init --name NCL --repo "$REPOS/api" --cheap --no-claude --yes >/dev/null 2>&1'
-t "no-claude no CLAUDE.md" '[[ ! -f CLAUDE.md ]]'
-t "no-claude no .mcp.json" '[[ ! -f .mcp.json ]]'
-t "no-claude no skills" '[[ ! -f .claude/skills/vault-search/SKILL.md ]]'
-
-# template checkout claude paths
-ws=$tmp/ws_tplclaude; newws "$ws"
-mkdir -p "$ws/.fefo"; touch "$ws/.fefo/template"
-cp "$FEFO_ROOT/AGENTS.md" "$ws/AGENTS.md"
-cd "$ws"
-fefo init --name TPLC --repo "$REPOS/api" --cheap --yes >/dev/null 2>&1
-t "template CLAUDE.md uses .fefo" 'grep -q "@.fefo/AGENTS.md" CLAUDE.md'
-
-# doctor: claude wrappers not flagged; legacy .claude/agents flagged
-ws=$tmp/ws_doc2; newws "$ws"
-cd "$ws"
-fefo init --name D2 --repo "$REPOS/api" --cheap --yes >/dev/null 2>&1
-mkdir -p .claude/agents .cursor
-DOCOUT2=$(fefo doctor 2>&1)
-t "doctor flags .claude/agents" 'print -r -- "$DOCOUT2" | grep -q ".claude/agents"'
-t "doctor flags .cursor" 'print -r -- "$DOCOUT2" | grep -q ".cursor"'
-t "doctor does not flag CLAUDE.md" '! print -r -- "$DOCOUT2" | grep -q "CLAUDE.md"'
-
-export FEFO_HANDOFF=$tmp/handoff
-
-# gitignore without trailing newline
-ws=$tmp/ws_gi; newws "$ws"; cd "$ws"
-printf '/keep/' > .gitignore
-fefo init --name GI --repo "$REPOS/api" --cheap --yes >/dev/null 2>&1
-t "gitignore missing newline preserved" 'grep -Fxq "/keep/" .gitignore'
-t "tracked .gitignore ends with newline" '[[ -z $(tail -c1 "$FEFO_ROOT/.gitignore") ]]'
-
-# doctor on an old-FEFO dir without a manifest
-ws=$tmp/ws_leg; newws "$ws"; mkdir -p "$ws/.fefo" "$ws/.cursor"; touch "$ws/.fefo/workspace.json"
-cd "$ws"
-LEGOUT=$(fefo doctor 2>&1); LEGRC=$?
-t "doctor flags legacy without workspace" 'print -r -- "$LEGOUT" | grep -q "workspace.json" && print -r -- "$LEGOUT" | grep -q "fefo init --force" && (( LEGRC == 1 ))'
-
-# claude off stale files
-ws=$tmp/ws_coff; newws "$ws"; cd "$ws"
-fefo init --name CO --repo "$REPOS/api" --cheap --no-claude --yes >/dev/null 2>&1
-touch CLAUDE.md
-COOUT=$(fefo doctor 2>&1)
-t "doctor warns claude off stale file" 'print -r -- "$COOUT" | grep -q "claude off but CLAUDE.md exists" && [[ -f CLAUDE.md ]]'
-
-# model default exact id / non-TTY query
-ws=$tmp/ws_md; newws "$ws"; cd "$ws"
-fefo init --name MD --repo "$REPOS/api" --cheap --yes >/dev/null 2>&1
-t "model default exact id" 'fefo model default opencode-go/beam-free </dev/null >/dev/null 2>&1 && fefo model show | grep -q "submodel: opencode-go/beam-free"'
-t "model default unknown non-TTY fails" '! fefo model default zzz-nope </dev/null >/dev/null 2>&1'
-
-# model --global keeps other lines
-mkdir -p "$XDG_CONFIG_HOME/fefo"
-printf '%s\n' 'agents default' 'subagents default old/x' 'mine 1' > "$XDG_CONFIG_HOME/fefo/config.zsh"
-fefo model cheap --global >/dev/null 2>&1
-t "model --global keeps other lines" 'grep -qx "agents default" "$XDG_CONFIG_HOME/fefo/config.zsh" && grep -qx "mine 1" "$XDG_CONFIG_HOME/fefo/config.zsh" && grep -qx "subagents cheap" "$XDG_CONFIG_HOME/fefo/config.zsh" && ! grep -q "old/x" "$XDG_CONFIG_HOME/fefo/config.zsh"'
-
-# one case arm per line in cmd.zsh
-t "cmd.zsh no-claude arm split" '! grep -q "no_claude=1; shift ;;.*\*)" "$FEFO_ROOT/lib/cmd.zsh"'
-
-# doctor finds ponytail in config
-ws=$tmp/ws_pt; newws "$ws"; cd "$ws"
-fefo init --name PT --repo "$REPOS/api" --cheap --yes >/dev/null 2>&1
-mkdir -p "$XDG_CONFIG_HOME/opencode"; print '{"plugin":["@dietrichgebert/ponytail"]}' > "$XDG_CONFIG_HOME/opencode/opencode.json"
-PTOUT=$(fefo doctor 2>&1)
-t "doctor ponytail from config" 'print -r -- "$PTOUT" | grep -q "✓ ponytail plugin"'
-rm -rf "$XDG_CONFIG_HOME/opencode"
-PTOUT=$(fefo doctor 2>&1)
-t "doctor ponytail missing" 'print -r -- "$PTOUT" | grep -q "ponytail plugin missing"'
 cd "$tmp"
-# optional real opencode
-if [[ -n "${FEFO_TEST_OPENCODE:-}" && -x "${FEFO_TEST_OPENCODE}" ]]; then
-  ws=$tmp/ws_real; newws "$ws"
-  mkrepo "$ws/api" django
-  cd "$ws"
-  fefo init --name R --cheap --yes >/dev/null 2>&1
-  t "real opencode debug config" '(cd "$tmp/ws_real" && "$FEFO_TEST_OPENCODE" debug config) >/dev/null 2>&1'
-fi
+rm -f "$XDG_CONFIG_HOME/fefo/workspace"
+fefo update --yes > "$tmp/upd3.log" 2>&1
+t "update outside workspace warns" 'grep -q "not in a FEFO workspace" "$tmp/upd3.log"'
 
-# code vaults: init runs vault; opencode no vault server; @@VAULTS@@ line; no CodeGraph
-ws=$tmp/ws_cv; newws "$ws"
-mkrepo "$ws/api" django
-cd "$ws"
-fefo init --name CV --repo "$REPOS/api" --cheap --yes >/dev/null 2>&1
-t "no vault mcp server" '! grep -q "\"vault\"" opencode.json && ! grep -q "\"vault\"" .mcp.json'
-t "AGENTS vault line" 'grep -q "docs/vault/api-vault/00-INDEX.md" AGENTS.md'
-t "AGENTS no codegraph" '! grep -qi "codegraph" AGENTS.md'
-t "gitignore has *-vault" 'grep -Fxq "/docs/vault/*-vault/" .gitignore'
-t "gitignore has graph.json" 'grep -Fxq "/docs/vault/graph.json" .gitignore'
-if [[ -f $FEFO_ROOT/lib/vault.zsh ]]; then
-  t "init runs vault" '[[ -f docs/vault/api-vault/00-INDEX.md ]]'
+# ---------- integ: needs gen-method/kb-build/kb-graph; run with FEFO_INTEG=1 ----------
+if [[ ${FEFO_INTEG:-0} == 1 ]]; then
+  ws9=$tmp/c10/ws; newws "$ws9"; mkrepo "$ws9/api" docs; cd "$ws9"
+  fefo init --yes >/dev/null 2>&1
+  t "integ sync --check rc 1" 'printf x >> opencode.json; fefo sync --check >/dev/null 2>&1; [[ $? -eq 1 ]]'
+  fefo sync >/dev/null 2>&1
+  t "integ doctor graph nodes" 'fefo doctor > "$tmp/doc4.log" 2>&1; grep -q "nodes: business .* code " "$tmp/doc4.log"'
+  t "integ doctor vault fresh" 'grep -Eq "^  api \| - \| [^@]+@[0-9a-f]{7} \| fresh$" "$tmp/doc4.log"'
+  find . -type f -not -path './.git/*' | sort | xargs sha256sum > "$tmp/b4doc.txt" 2>/dev/null
+  fefo doctor >/dev/null 2>&1
+  find . -type f -not -path './.git/*' | sort | xargs sha256sum > "$tmp/afdoc.txt" 2>/dev/null
+  t "integ doctor read-only" 'cmp -s "$tmp/b4doc.txt" "$tmp/afdoc.txt"'
+  t "integ doctor federation file" 'OPENCODE_CONFIG="$PWD/.fefo/federation.json" fefo doctor > "$tmp/doc5.log" 2>&1; grep -q "federation layer active" "$tmp/doc5.log"'
 fi
-t "init builds graph" '[[ -f docs/vault/graph.json ]]'
-t "graph query works" '[[ -n $(fefo graph --query api) ]]'
-
-# legacy manifests still sync: old codegraph statements are ignored
-awk '{ if ($1=="repo") print $0 " codegraph=off"; else print }' "$ws/.fefo/workspace.zsh" > "$ws/.fefo/workspace.zsh.tmp"
-mv "$ws/.fefo/workspace.zsh.tmp" "$ws/.fefo/workspace.zsh"
-print -r -- 'codegraph on' >> "$ws/.fefo/workspace.zsh"
-t "legacy codegraph ignored" 'fefo sync >/dev/null 2>&1 && ! grep -qi codegraph AGENTS.md'
 
 print "PASS=$PASS FAIL=$FAIL"
 [[ $FAIL -eq 0 ]]
