@@ -57,6 +57,35 @@ snap() {
     cd "$1" && find . -type f -not -path './.git/*' | sort | xargs sha256sum )
 }
 
+# Structural JSON check without a parser: balanced {}[] outside strings, no
+# unterminated string, no trailing comma before }/].
+json_ok() {
+  local s; s=$(<"$1")
+  local -i i=0 n=${#s} depth=0 adepth=0 inq=0 esc=0
+  local ch
+  while (( i < n )); do
+    ch=$s[i+1]
+    if (( inq )); then
+      if (( esc )); then esc=0
+      elif [[ $ch == '\\' ]]; then esc=1
+      elif [[ $ch == '"' ]]; then inq=0
+      fi
+    else
+      case $ch in
+        '"') inq=1 ;;
+        '{') (( depth++ )) ;;
+        '}') (( depth-- )) ;;
+        '[') (( adepth++ )) ;;
+        ']') (( adepth-- )) ;;
+      esac
+      (( depth < 0 || adepth < 0 )) && return 1
+    fi
+    (( i++ ))
+  done
+  (( inq == 0 && depth == 0 && adepth == 0 )) || return 1
+  ! grep -Eq ',[[:space:]]*[]}]' "$1"
+}
+
 ws=$tmp/ws; mkws "$ws"; cd "$ws"
 t "sync runs" 'fefo sync >/dev/null 2>&1'
 t "sync writes AGENTS.md" '[[ -f AGENTS.md ]]'
@@ -181,6 +210,47 @@ t "integ free off has no free model" 'grep -q "no free models allowed" AGENTS.md
 ws=$tmp/ws_int3; mkws "$ws" 'refresh off'; cd "$ws"
 fefo sync >/dev/null 2>&1
 t "integ refresh off drops section" '! grep -q "## Refresh automation" AGENTS.md'
+
+# --- MCP generation: 3 local, oauth/timeout, {file:} skipped --------------
+ws=$tmp/ws_mcp; rm -rf "$ws"
+mkdir -p "$ws/.fefo" "$ws/api" "$ws/web"
+cat > "$ws/.fefo/workspace.zsh" <<'EOF'
+fefo 2
+workspace "MCP Test"
+browse off
+vault off
+claude on
+repo api ../api role=backend stack=django
+mcp pg1 local env=PG_URL=postgres://u:p@h/db -- npx -y pg
+mcp pg2 local -- npx -y pg2
+mcp pg3 local env=DEBUG=1 timeout=30000 -- npx -y pg3
+mcp plane remote https://plane.example/mcp oauth=off timeout=5000
+mcp filesrv remote https://x.example/mcp header="Authorization=Bearer {file:/run/secrets/t}"
+mcp envsrv remote https://y.example/mcp header="Authorization=Bearer {env:TOKEN}"
+EOF
+cd "$ws"
+out=$(fefo sync 2>&1 >/dev/null); rc=$?
+t "mcp sync runs" '(( rc == 0 ))'
+t "opencode.json no bare key= line" '! grep -Eq "^[a-z]+=" opencode.json'
+t "opencode.json valid" 'json_ok opencode.json'
+t "opencode three local servers" '[[ $(grep -cF "\"type\": \"local\"" opencode.json) == 3 ]]'
+t "opencode local env" 'grep -Fq "\"environment\":{\"PG_URL\":\"postgres://u:p@h/db\"}" opencode.json'
+t "opencode local timeout" 'grep -Fq "\"timeout\":30000" opencode.json'
+t "opencode remote oauth false" 'grep -Fq "\"oauth\":false" opencode.json'
+t "opencode remote timeout" 'grep -Fq "\"timeout\":5000" opencode.json'
+t "opencode file header kept" 'grep -Fq "{file:/run/secrets/t}" opencode.json'
+t "mcp.json no bare key= line" '! grep -Eq "^[a-z]+=" .mcp.json'
+t "mcp.json valid" 'json_ok .mcp.json'
+t "mcp.json three local servers" '[[ $(grep -cF "\"type\": \"stdio\"" .mcp.json) == 3 ]]'
+t "mcp.json skips file server" '! grep -q "filesrv" .mcp.json'
+t "mcp.json warns once for file server" '[[ $(print -r -- "$out" | grep -c "^fefo: warning: mcp filesrv uses {file:...}; Claude Code does not expand it, skipped in .mcp.json$") == 1 ]]'
+t "mcp.json env header rewritten" 'grep -Fq "Bearer \${TOKEN}" .mcp.json'
+t "mcp.json no {file:}" '! grep -q "{file:" .mcp.json'
+t "mcp.json local env" 'grep -Fq "\"env\":{\"PG_URL\":\"postgres://u:p@h/db\"}" .mcp.json'
+snap "$ws" > "$tmp/snap_mcp"
+fefo sync >/dev/null 2>&1
+t "mcp sync idempotent" 'snap "$ws" | cmp -s - "$tmp/snap_mcp"'
+t "mcp sync --check clean" 'fefo sync --check >/dev/null 2>&1'
 
 # --- no CodeGraph remnants in generated files ------------------------------
 t "generated files no codegraph" '! grep -rqi codegraph . --exclude-dir=.git'

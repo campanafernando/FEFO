@@ -41,8 +41,10 @@
   distro offers. The installer never elevates privileges silently: a TTY asks (default no), a pipe prints
   the command and exits, `--install-deps` allows the automated install. NixOS, FreeBSD and Termux get
   their exact command printed.
-- `tests/matrix.sh` runs the suites in Ubuntu 24.04 and Alpine 3.20 containers (non-root, busybox tools on
-  purpose) and `.github/workflows/portability.yml` covers ubuntu, macOS and alpine.
+- MCP manifest attrs: `env=K=V` (repeatable, local), `oauth=on|off` and `timeout=<ms>` (remote/local);
+  secret headers accept `{env:VAR}` or `{file:PATH}`. `.mcp.json` for Claude Code skips servers with a
+  `{file:PATH}` header (it cannot expand them) and warns once.
+- `tests/darwin.sh` simulates the macOS branches without a Mac (uname, open, BSD sed/date/stat, shasum).
 - Manifest DSL: `refresh`, `free`, repo attrs `parent= ref= free=`, blank
   lines and `#` comments; MCP headers that look secret must use `{env:VAR}`.
 - Performance: `fefo vault` cold 1.5–11 s on repos of 425–1,160 tracked

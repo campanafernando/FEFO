@@ -2,7 +2,7 @@
 
 # Permission entries shared by opencode.json and .fefo/federation.json.
 _fefo_gen_permissions_body() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local -a asks=(
     "git commit *" "git -C * commit *"
     "git push *" "git -C * push *"
@@ -29,7 +29,7 @@ _fefo_gen_permissions_body() {
 }
 
 _fefo_gen_opencode() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local ws=$FEFO_WS
   local name=$FEFO_NAME
   local template_checkout=0
@@ -86,6 +86,14 @@ _fefo_gen_opencode() {
   for m in "${FEFO_MCPS[@]}"; do
     mtype=${FEFO_M_TYPE[$m]}
     mtarget=${FEFO_M_TARGET[$m]}
+    local extra=''
+    local envjson=''
+    local epair
+    for epair in "${(@f)${FEFO_M_ENV[$m]:-}}"; do
+      [[ -z $epair ]] && continue
+      [[ -n $envjson ]] && envjson+=','
+      envjson+=$(_fefo_json "${epair%%=*}"):$(_fefo_json "${epair#*=}")
+    done
     if [[ $mtype == local ]]; then
       local -a w=()
       w=("${(@0)${(Q)mtarget}}")
@@ -95,7 +103,9 @@ _fefo_gen_opencode() {
         cmdjson+=', '$(_fefo_json "$wd")
       done
       cmdjson+=']'
-      srv+=("      $(_fefo_json "$m"): {\"type\": \"local\", \"command\": $cmdjson}")
+      [[ -n $envjson ]] && extra+=', "environment":{'"$envjson"'}'
+      [[ -n ${FEFO_M_TIMEOUT[$m]:-} ]] && extra+=', "timeout":'${FEFO_M_TIMEOUT[$m]}
+      srv+=("      $(_fefo_json "$m"): {\"type\": \"local\", \"command\": $cmdjson$extra}")
     else
       local headersjson=''
       local hlines=${FEFO_M_HEADERS[$m]:-}
@@ -114,11 +124,12 @@ _fefo_gen_opencode() {
       else
         headersjson='{}'
       fi
-      if [[ $headersjson == '{}' ]]; then
-        srv+=("      $(_fefo_json "$m"): {\"type\": \"remote\", \"url\": $(_fefo_json "$mtarget")}")
-      else
-        srv+=("      $(_fefo_json "$m"): {\"type\": \"remote\", \"url\": $(_fefo_json "$mtarget"), \"headers\": $headersjson}")
+      if [[ $headersjson != '{}' ]]; then
+        extra+=', "headers": '$headersjson
       fi
+      [[ ${FEFO_M_OAUTH[$m]:-} == off ]] && extra+=', "oauth":false'
+      [[ -n ${FEFO_M_TIMEOUT[$m]:-} ]] && extra+=', "timeout":'${FEFO_M_TIMEOUT[$m]}
+      srv+=("      $(_fefo_json "$m"): {\"type\": \"remote\", \"url\": $(_fefo_json "$mtarget")$extra}")
     fi
   done
 
@@ -158,7 +169,7 @@ _fefo_gen_opencode() {
 }
 
 _fefo_gen_agents() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local tpl="${FEFO_HOME}/templates/AGENTS.md"
   [[ -f $tpl ]] || { _fefo_die "template missing: $tpl"; return 1; }
   local name=$FEFO_NAME
@@ -241,7 +252,7 @@ _fefo_gen_agents() {
 
 # Rendered into @@MODEL_POLICY@@. SPEC §8: cheap renders the allowed free set from FEFO_FREE.
 _fefo_model_policy() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local fb
   fb=$(_fefo_fallback_name)
   if [[ ${FEFO_MODE:-cheap} == default ]]; then
@@ -264,7 +275,7 @@ _fefo_model_policy() {
 }
 
 _fefo_fallback_name() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local fb=${FEFO_FALLBACK:-opencode-go/deepseek-v4.1-flash}
   if [[ $fb == auto ]]; then
     print -r -- "your own model (omit \`model\`)"
@@ -274,7 +285,7 @@ _fefo_fallback_name() {
 }
 
 _fefo_gen_agents_local() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   print -r -- '<!-- FEFO never overwrites this file. Add workspace-specific rules here. -->'
   print -r -- '# Local instructions'
   print -r -- ''
@@ -283,7 +294,7 @@ _fefo_gen_agents_local() {
 }
 
 _fefo_gen_vault_index() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local name=$FEFO_NAME
   print -r -- "# $name Knowledge Vault"
   print -r -- ''
@@ -301,7 +312,7 @@ _fefo_gen_vault_index() {
 }
 
 _fefo_gen_vault_federation() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local name=$FEFO_NAME
   print -r -- '# Federation'
   print -r -- ''
@@ -340,7 +351,7 @@ _fefo_gen_vault_federation() {
 }
 
 _fefo_gen_vault_repo() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local repo=$1
   local role=${FEFO_R_ROLE[$repo]:-} stack=${FEFO_R_STACK[$repo]:-} rpath=${FEFO_R_PATH[$repo]:-}
   local test=${FEFO_R_TEST[$repo]:-} lint=${FEFO_R_LINT[$repo]:-} build=${FEFO_R_BUILD[$repo]:-} run=${FEFO_R_RUN[$repo]:-}
@@ -382,7 +393,7 @@ _fefo_gen_vault_repo() {
 }
 
 _fefo_gen_vault_decisions() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local tpl="${FEFO_HOME}/templates/vault/decisions.md"
   if [[ -f $tpl ]]; then
     cat "$tpl"
@@ -396,35 +407,35 @@ _fefo_gen_vault_decisions() {
 
 
 _fefo_gen_browse_mcp() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local tpl="${FEFO_HOME}/templates/browse-mcp"
   [[ -f $tpl ]] && { cat "$tpl"; return 0; }
   print -r -- '#!/usr/bin/env zsh'
 }
 
 _fefo_gen_mcp() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local tpl="${FEFO_HOME}/templates/mcp"
   [[ -f $tpl ]] && { cat "$tpl"; return 0; }
   print -r -- '#!/usr/bin/env zsh'
 }
 
 _fefo_gen_env_example() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   print -r -- '# Workspace environment. Copy to .env and fill secrets. Gitignored.'
   print -r -- '# Example:'
   print -r -- '# DATABASE_URL=postgres://user:pass@localhost/db'
 }
 
 _fefo_gen_env_mcp_example() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   print -r -- '# MCP server environment. Copy to .env.mcp and fill. Loaded by .opencode/bin/mcp.'
   print -r -- '# Example:'
   print -r -- '# PG_URL=postgres://user:pass@localhost/db'
 }
 
 _fefo_ensure_gitignore() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local gi=${FEFO_WS}/.gitignore
   local -a lines=(
     '.env' '.env.*' '!.env*.example'
@@ -454,7 +465,7 @@ _fefo_ensure_gitignore() {
 
 # Copy one skill into the workspace unless identical; check mode reports drift only.
 _fefo_copy_skill() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local dir=$1 skill=$2
   [[ -n ${FEFO_HOME:-} ]] || return 0
   local src="$FEFO_HOME/.agents/skills/$skill/SKILL.md"
@@ -470,7 +481,7 @@ _fefo_copy_skill() {
 }
 
 _fefo_copy_skills() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local skill
   for skill in vault-search; do
     _fefo_copy_skill .agents "$skill"
@@ -478,7 +489,7 @@ _fefo_copy_skills() {
 }
 
 _fefo_gen_claude_md() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local ws=$FEFO_WS
   if [[ -f "$ws/.fefo/template" ]]; then
     print -r -- '@.fefo/AGENTS.md'
@@ -490,7 +501,7 @@ _fefo_gen_claude_md() {
 }
 
 _fefo_gen_mcp_json() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local ws=$FEFO_WS
   local name=$FEFO_NAME
   local template_checkout=0
@@ -503,6 +514,11 @@ _fefo_gen_mcp_json() {
   fi
   local m
   for m in "${FEFO_MCPS[@]}"; do
+    # Claude Code cannot expand {file:...}; a skipped server must not break the file.
+    if [[ ${FEFO_M_HEADERS[$m]:-} == *'{file:'* ]]; then
+      [[ ${FEFO_CHECK:-0} == 1 ]] || _fefo_warn "mcp $m uses {file:...}; Claude Code does not expand it, skipped in .mcp.json"
+      continue
+    fi
     srv+=("$m")
   done
 
@@ -528,7 +544,16 @@ _fefo_gen_mcp_json() {
             argsjson+=', '$(_fefo_json "$wd")
           done
           argsjson+=']'
-          print -r -- "    $(_fefo_json "$s"): {\"type\": \"stdio\", \"command\": \"zsh\", \"args\": $argsjson}$comma"
+          local envjson=''
+          local epair
+          for epair in "${(@f)${FEFO_M_ENV[$s]:-}}"; do
+            [[ -z $epair ]] && continue
+            [[ -n $envjson ]] && envjson+=','
+            envjson+=$(_fefo_json "${epair%%=*}"):$(_fefo_json "${epair#*=}")
+          done
+          local extra=''
+          [[ -n $envjson ]] && extra=', "env":{'"$envjson"'}'
+          print -r -- "    $(_fefo_json "$s"): {\"type\": \"stdio\", \"command\": \"zsh\", \"args\": $argsjson$extra}$comma"
         else
           local url=$mtarget
           local hlines=${FEFO_M_HEADERS[$s]:-}
@@ -563,7 +588,7 @@ _fefo_gen_mcp_json() {
 }
 
 _fefo_copy_claude_skills() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local skill
   for skill in vault-search; do
     _fefo_copy_skill .claude "$skill"
@@ -572,7 +597,7 @@ _fefo_copy_claude_skills() {
 
 # .fefo/federation.json: OPENCODE_CONFIG layer for work inside any repo of the workspace.
 _fefo_gen_federation_json() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   print -r -- '{'
   print -r -- '  "$schema": "https://opencode.ai/config.json",'
   print -r -- "  \"instructions\": [$(_fefo_json "${FEFO_WS}/.fefo/FEDERATION.md")],"
@@ -583,7 +608,7 @@ _fefo_gen_federation_json() {
 }
 
 _fefo_gen_federation_md() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local ws=$FEFO_WS name=$FEFO_NAME
   print -r -- "# FEFO workspace $name"
   print -r -- ''
@@ -611,7 +636,7 @@ _fefo_gen_federation_md() {
 
 # Check-aware emit: a missing target directory is drift, and check mode never mkdirs.
 _fefo_gen_emit() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local once=0
   if [[ $1 == --once ]]; then once=1; shift; fi
   local rel=$1; shift
@@ -630,7 +655,7 @@ _fefo_gen_emit() {
 }
 
 _fefo_gen_all() {
-  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local ws=$FEFO_WS
   _fefo_gen_emit "opencode.json" _fefo_gen_opencode || return 1
   local agents_rel="AGENTS.md"

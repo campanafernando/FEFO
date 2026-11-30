@@ -82,8 +82,8 @@ repo api ../api role=backend stack=django vault=off test="make test" lint="make 
 repo web ../web role=frontend stack=next
 repo plat . role=orchestrator stack=generic
 
-mcp plane remote https://plane.example/mcp header="Authorization=Bearer {env:PLANE_TOKEN}" header="X-Request-Id=42"
-mcp pg local -- npx -y pg
+mcp plane remote https://plane.example/mcp header="Authorization=Bearer {env:PLANE_TOKEN}" header="X-Request-Id=42" oauth=off timeout=5000
+mcp pg local env=PG_URL=postgres://u:p@h/db env=DEBUG=1 timeout=30000 -- npx -y pg
 EOF
 t "parse full manifest (comments, blanks)" 'mf "$ws/.fefo/workspace.zsh"'
 t "comment in quoted workspace" '[[ $FEFO_NAME == "My # WS" ]]'
@@ -95,6 +95,10 @@ t "repo free attr" '[[ $FEFO_R_FREE[api] == zdr ]]'
 t "repo attr defaults empty" '[[ -z ${FEFO_R_PARENT[web]:-} && -z ${FEFO_R_REF[web]:-} && -z ${FEFO_R_FREE[web]:-} ]]'
 t "mcp two headers" '[[ ${FEFO_M_HEADERS[plane]} == *Authorization*X-Request-Id* ]]'
 t "mcp env header kept" '[[ ${FEFO_M_HEADERS[plane]} == *"{env:PLANE_TOKEN}"* ]]'
+t "mcp oauth attr" '[[ ${FEFO_M_OAUTH[plane]} == off ]]'
+t "mcp timeout attr" '[[ ${FEFO_M_TIMEOUT[plane]} == 5000 && ${FEFO_M_TIMEOUT[pg]} == 30000 ]]'
+t "mcp local env repeat" '[[ ${FEFO_M_ENV[pg]} == $'"'"'PG_URL=postgres://u:p@h/db\nDEBUG=1'"'"' ]]'
+t "mcp local attrs not in command" '[[ ${FEFO_M_TARGET[pg]} == $'"'"'--\0npx\0-y\0pg'"'"' ]]'
 
 # --- save round-trip ------------------------------------------------------
 rt=$tmp/rt.zsh
@@ -107,6 +111,8 @@ t "round-trip parse" 'mf "$rt"'
 t "round-trip attrs" '[[ $FEFO_R_PARENT[api] == plat && $FEFO_R_REF[api] == develop && $FEFO_R_FREE[api] == zdr ]]'
 t "round-trip refresh/free" '[[ $FEFO_REFRESH == 2h && $FEFO_FREE == on ]]'
 t "round-trip mcp headers" '[[ ${FEFO_M_HEADERS[plane]} == *"{env:PLANE_TOKEN}"* && ${FEFO_M_HEADERS[plane]} == *X-Request-Id* ]]'
+t "save keeps mcp attrs" 'grep -q "mcp plane .*oauth=off" "$rt" && grep -q "timeout=5000" "$rt" && grep -q "env=PG_URL=postgres://u:p@h/db" "$rt" && grep -q "timeout=30000" "$rt"'
+t "round-trip mcp attrs" '[[ ${FEFO_M_OAUTH[plane]} == off && ${FEFO_M_TIMEOUT[plane]} == 5000 && ${FEFO_M_TIMEOUT[pg]} == 30000 && ${FEFO_M_ENV[pg]} == *DEBUG=1* ]]'
 t "round-trip mcp local cmd" '[[ ${FEFO_M_TARGET[pg]} == $'"'"'--\0npx\0-y\0pg'"'"' ]]'
 rt2=$tmp/rt2.zsh
 _fefo_manifest_save "$rt2"
@@ -168,6 +174,30 @@ printf 'fefo 2\nmcp p remote https://x/mcp header="Authorization=Bearer {env:T}"
 t "env header ok" 'mf "$f" && [[ ${FEFO_M_HEADERS[p]} == *"{env:T}"* ]]'
 printf 'fefo 2\nmcp p remote https://x/mcp header="X-Request-Id=42"\n' > "$f"
 t "non-secret header ok" 'mf "$f" && [[ ${FEFO_M_HEADERS[p]} == "X-Request-Id=42" ]]'
+printf 'fefo 2\nmcp p remote https://x/mcp header="Authorization=Bearer {file:/run/secrets/t}"\n' > "$f"
+t "file header ok" 'mf "$f" && [[ ${FEFO_M_HEADERS[p]} == *"{file:/run/secrets/t}"* ]]'
+
+# --- mcp env/oauth/timeout attrs ------------------------------------------
+printf 'fefo 2\nmcp p local env=K=V -- cmd\n' > "$f"
+t "env attr ok" 'mf "$f" && [[ ${FEFO_M_ENV[p]} == K=V ]]'
+printf 'fefo 2\nmcp p local env=K=V env=A=B -- cmd\n' > "$f"
+t "env attr repeat" 'mf "$f" && [[ ${FEFO_M_ENV[p]} == $'"'"'K=V\nA=B'"'"' ]]'
+printf 'fefo 2\nmcp p local env=NOVALUE -- cmd\n' > "$f"
+perr "$f"
+t "env without = rejected" '(( PRC != 0 )) && [[ $PERR == *"bad mcp env"* ]]'
+for v in on off; do
+  printf 'fefo 2\nmcp p remote https://x/mcp oauth=%s\n' "$v" > "$f"
+  t "oauth $v ok" 'mf "$f" && [[ $FEFO_M_OAUTH[p] == '$v' ]]'
+done
+printf 'fefo 2\nmcp p remote https://x/mcp oauth=maybe\n' > "$f"
+perr "$f"
+t "oauth maybe rejected" '(( PRC != 0 )) && [[ $PERR == *"bad mcp oauth"* ]]'
+printf 'fefo 2\nmcp p remote https://x/mcp timeout=5s\n' > "$f"
+perr "$f"
+t "remote timeout letters rejected" '(( PRC != 0 )) && [[ $PERR == *"bad mcp timeout"* ]]'
+printf 'fefo 2\nmcp p local timeout=5s -- cmd\n' > "$f"
+perr "$f"
+t "local timeout letters rejected" '(( PRC != 0 )) && [[ $PERR == *"bad mcp timeout"* ]]'
 
 # --- _fefo_root fallbacks -------------------------------------------------
 ws1=$tmp/root_ws; mkdir -p "$ws1/.fefo" "$ws1/sub/deep"

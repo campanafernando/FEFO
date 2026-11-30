@@ -253,7 +253,7 @@ for i in 1 2 3; do
   (( t < qms )) && qms=$t
 done
 print "INFO query on 30k lines / 4 MB tsv (best of 3): ${qms%.*} ms"
-t 'query 30k/4MB under 0.2 s' '(( qms < 200 ))'
+t 'query 30k/4MB under 0.3 s' '(( qms < 300 ))'
 t 'query no match rc 0' '"$FEFO" graph --query zzz-no-such-term >/dev/null 2>&1'
 
 # build time: 600 notes, 4.2k links

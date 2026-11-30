@@ -94,7 +94,8 @@ repo platform ../platform role=orchestrator stack=generic
 repo api ../api role=backend stack=django ref=develop test="make test" lint="make lint"
 repo web ../platform/web role=frontend stack=next parent=platform free=on
 mcp plane remote https://plane.example/mcp header="Authorization=Bearer {env:PLANE_TOKEN}"
-mcp pg local npx -y @modelcontextprotocol/server-postgres '$PG_URL'
+mcp penpot remote https://penpot.example/mcp oauth=off timeout=30000
+mcp pg local npx -y @modelcontextprotocol/server-postgres '$PG_URL' env=PGSSLMODE=require timeout=60000
 ```
 
 Defaults: mode cheap, fallback auto, refresh 30m, free zdr, parallel 4,
@@ -108,7 +109,13 @@ repo; `ref` overrides the tracked branch; `free` overrides the workspace free
 policy for lanes touching it.
 
 An MCP header whose name matches `auth|token|key|secret|cookie|pass` must use
-`{env:VAR}`, otherwise the manifest fails to parse; secrets live in `.env.mcp`.
+`{env:VAR}` or `{file:PATH}`, otherwise the manifest fails to parse; secrets live in `.env.mcp` or in a
+gitignored file. OpenCode expands both at load time.
+
+MCP attrs: `env=K=V` (repeatable, local servers → `environment`), `oauth=on|off` (remote; only `off` is
+written, as `"oauth": false`) and `timeout=<ms>` (both; per-server timeout). `.mcp.json` for Claude Code
+cannot expand `{file:PATH}` and has no per-server timeout: servers with a file reference are skipped there
+with a warning, and `env=` becomes Claude's `env`.
 
 ## Workspace resolution
 

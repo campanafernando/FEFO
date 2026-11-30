@@ -19,7 +19,7 @@ typeset -ga FEFO_PLUGINS=()
 typeset -ga FEFO_REPOS=()
 typeset -gA FEFO_R_PATH FEFO_R_ROLE FEFO_R_STACK FEFO_R_VAULT FEFO_R_TEST FEFO_R_LINT FEFO_R_BUILD FEFO_R_RUN FEFO_R_PARENT FEFO_R_REF FEFO_R_FREE
 typeset -ga FEFO_MCPS=()
-typeset -gA FEFO_M_TYPE FEFO_M_TARGET FEFO_M_HEADERS
+typeset -gA FEFO_M_TYPE FEFO_M_TARGET FEFO_M_HEADERS FEFO_M_ENV FEFO_M_OAUTH FEFO_M_TIMEOUT
 
 _fefo_manifest_reset() {
   emulate -L zsh
@@ -54,6 +54,9 @@ _fefo_manifest_reset() {
   FEFO_M_TYPE=()
   FEFO_M_TARGET=()
   FEFO_M_HEADERS=()
+  FEFO_M_ENV=()
+  FEFO_M_OAUTH=()
+  FEFO_M_TIMEOUT=()
 }
 
 _fefo_manifest_parse() {
@@ -182,20 +185,36 @@ _fefo_manifest_parse() {
         [[ -n $mname && ( $mtype == remote || $mtype == local ) ]] || { _fefo_die "$file:$lineno: bad mcp"; return 1; }
         FEFO_MCPS+=("$mname")
         FEFO_M_TYPE[$mname]=$mtype
+        FEFO_M_ENV[$mname]=""
+        FEFO_M_OAUTH[$mname]=""
+        FEFO_M_TIMEOUT[$mname]=""
+        local w val
         if [[ $mtype == remote ]]; then
           FEFO_M_TARGET[$mname]=${words[4]:-}
           local headers=""
           local i
           for ((i=5;i<=${#words};i++)); do
-            local w=$words[i]
-            if [[ $w == header=* ]]; then
-              local hv=${w#header=}
-              local hk=${hv%%=*}
-              if [[ ${hk:l} == *auth* || ${hk:l} == *token* || ${hk:l} == *key* || ${hk:l} == *secret* || ${hk:l} == *cookie* || ${hk:l} == *pass* ]]; then
-                [[ $hv == *'{env:'* || $hv == *'{file:'* ]] || { _fefo_die "$file:$lineno: mcp header '$hk' looks secret; use {env:VAR} or {file:PATH}"; return 1; }
-              fi
-              if [[ -z $headers ]]; then headers=$hv; else headers+=$'\n'$hv; fi
-            fi
+            w=$words[i]
+            case $w in
+              header=*)
+                val=${w#header=}
+                local hk=${val%%=*}
+                if [[ ${hk:l} == *auth* || ${hk:l} == *token* || ${hk:l} == *key* || ${hk:l} == *secret* || ${hk:l} == *cookie* || ${hk:l} == *pass* ]]; then
+                  [[ $val == *'{env:'* || $val == *'{file:'* ]] || { _fefo_die "$file:$lineno: mcp header '$hk' looks secret; use {env:VAR} or {file:PATH}; secrets live in .env.mcp"; return 1; }
+                fi
+                if [[ -z $headers ]]; then headers=$val; else headers+=$'\n'$val; fi
+                ;;
+              oauth=*)
+                val=${w#oauth=}
+                [[ $val == (on|off) ]] || { _fefo_die "$file:$lineno: bad mcp oauth '$val' (on|off)"; return 1; }
+                FEFO_M_OAUTH[$mname]=$val
+                ;;
+              timeout=*)
+                val=${w#timeout=}
+                [[ $val == <-> ]] || { _fefo_die "$file:$lineno: bad mcp timeout '$val' (digits only)"; return 1; }
+                FEFO_M_TIMEOUT[$mname]=$val
+                ;;
+            esac
           done
           FEFO_M_HEADERS[$mname]=$headers
         else
@@ -203,7 +222,22 @@ _fefo_manifest_parse() {
           local first=1
           local i
           for ((i=4;i<=${#words};i++)); do
-            if (( first )); then joined=${words[i]}; first=0; else joined+=$'\0'${words[i]}; fi
+            w=$words[i]
+            case $w in
+              env=*)
+                val=${w#env=}
+                [[ $val == ?*=* ]] || { _fefo_die "$file:$lineno: bad mcp env '$val' (K=V)"; return 1; }
+                if [[ -z ${FEFO_M_ENV[$mname]} ]]; then FEFO_M_ENV[$mname]=$val; else FEFO_M_ENV[$mname]+=$'\n'$val; fi
+                ;;
+              timeout=*)
+                val=${w#timeout=}
+                [[ $val == <-> ]] || { _fefo_die "$file:$lineno: bad mcp timeout '$val' (digits only)"; return 1; }
+                FEFO_M_TIMEOUT[$mname]=$val
+                ;;
+              *)
+                if (( first )); then joined=$w; first=0; else joined+=$'\0'$w; fi
+                ;;
+            esac
           done
           FEFO_M_TARGET[$mname]=$joined
           FEFO_M_HEADERS[$mname]=""
@@ -291,6 +325,8 @@ _fefo_manifest_save() {
           [[ -z $hdr ]] && continue
           line+=" header=${(q-)hdr}"
         done
+        [[ -n ${FEFO_M_OAUTH[$m]:-} ]] && line+=" oauth=${FEFO_M_OAUTH[$m]}"
+        [[ -n ${FEFO_M_TIMEOUT[$m]:-} ]] && line+=" timeout=${FEFO_M_TIMEOUT[$m]}"
         print -r -- "$line"
       else
         local -a parts
@@ -300,6 +336,12 @@ _fefo_manifest_save() {
         for w in "${parts[@]}"; do
           line+=" ${(q-)w}"
         done
+        local e
+        for e in "${(@f)${FEFO_M_ENV[$m]:-}}"; do
+          [[ -z $e ]] && continue
+          line+=" env=${(q-)e}"
+        done
+        [[ -n ${FEFO_M_TIMEOUT[$m]:-} ]] && line+=" timeout=${FEFO_M_TIMEOUT[$m]}"
         print -r -- "$line"
       fi
     done
