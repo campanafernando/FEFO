@@ -34,7 +34,7 @@ _fefo_cmd_help() {
 _fefo_cmd_version() {
   emulate -L zsh
   setopt local_options extended_glob no_unset pipe_fail typeset_silent
-  print -r -- "fefo 2 (zsh)"
+  print -r -- "fefo 3 (zsh)"
 }
 
 _fefo_ws() {

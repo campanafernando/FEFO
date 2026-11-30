@@ -35,3 +35,4 @@ node_modules/
 /docs/vault/*-vault/
 /docs/vault/graph.json
 /docs/vault/graph.tsv
+/.fefo/.vault.lock

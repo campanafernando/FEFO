@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `fefo --version` reports `fefo 3 (zsh)`.
+
 - `fefo` zsh CLI: user commands `init`, `update`, `doctor`, `graph`; agent
   commands `vault`, `graph --query`, `handoff`, `sync`. Init creates or
   reconfigures and adds git roots with `parent=` links: the first run scans

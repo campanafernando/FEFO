@@ -116,7 +116,7 @@ t "help shows agent group" 'grep -q "^agent:" "$tmp/help.txt"'
 t "help lists every command" 'for c in init update doctor graph vault handoff sync; do grep -q "^  $c " "$tmp/help.txt" || exit 1; done'
 t "help flags equal" 'diff <(fefo -h) <(fefo help) >/dev/null'
 fefo --version > "$tmp/version.txt"
-t "version" 'grep -q "^fefo 2" "$tmp/version.txt"'
+t "version" 'grep -q "^fefo 3" "$tmp/version.txt"'
 t "version flags equal" 'diff <(fefo -v) <(fefo --version) >/dev/null'
 t "help has no DESIGN pointer" '! grep -qi "DESIGN.md" "$tmp/help.txt"'
 for c in add remove status mcp model agents index; do

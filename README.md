@@ -74,7 +74,7 @@ Agents (`AGENTS.md` drives the orchestrator and subagents; you rarely run them):
 | `fefo handoff TASK [LANE]... [--status]` | create a handoff dir or list its lanes |
 | `fefo sync [--check]` | write generated files (`DRIFT` on `--check`) |
 
-`fefo --help` lists both groups; `fefo --version` prints `fefo 2 (zsh)`.
+`fefo --help` lists both groups; `fefo --version` prints `fefo 3 (zsh)`.
 
 ## Knowledge base
 
