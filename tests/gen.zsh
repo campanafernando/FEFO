@@ -148,7 +148,6 @@ t "AGENTS refresh uses bare fefo" 'grep -Fq "`fefo vault --fetch --changed`" AGE
 t "AGENTS refresh has no machine path" '! grep -Eq "/home/|/Users/|$FEFO_ROOT" AGENTS.md'
 t "AGENTS cheap policy zdr" 'grep -q "Mode \*\*cheap\*\*" AGENTS.md && grep -q "zero data retention" AGENTS.md'
 t "AGENTS ladder fallback" 'grep -q "then \`opencode-go/deepseek-v4.1-flash\`" AGENTS.md'
-t "AGENTS no codegraph" '! grep -qi codegraph AGENTS.md'
 
 # --- federation ------------------------------------------------------------
 t "FEDERATION.md <= 25 lines" '(( $(wc -l < .fefo/FEDERATION.md) <= 25 ))'
@@ -156,7 +155,6 @@ t "FEDERATION.md names workspace" 'grep -q "FEFO workspace \*\*Gen Test\*\*" .fe
 t "FEDERATION.md abs workspace" 'grep -Fq "\`$ws\`" .fefo/FEDERATION.md'
 t "FEDERATION.md repo AGENTS wins" 'grep -q "own \`AGENTS.md\` wins" .fefo/FEDERATION.md'
 t "FEDERATION.md graph query" 'grep -q "fefo graph --query" .fefo/FEDERATION.md'
-t "FEDERATION.md no codegraph" '! grep -qi codegraph .fefo/FEDERATION.md'
 
 t "federation.json schema" 'grep -q "\"\\\$schema\": \"https://opencode.ai/config.json\"" .fefo/federation.json'
 t "federation.json abs instruction" 'grep -Fq "\"instructions\": [\"$ws/.fefo/FEDERATION.md\"]" .fefo/federation.json'
@@ -229,7 +227,6 @@ mcp plane remote https://plane.example/mcp oauth=off timeout=5000
 mcp filesrv remote https://x.example/mcp header="Authorization=Bearer {file:/run/secrets/t}"
 mcp envsrv remote https://y.example/mcp header="Authorization=Bearer {env:TOKEN}"
 mcp hidden local claude=off -- npx -y hidden
-mcp codegraph local -- npx -y codegraph
 EOF
 cd "$ws"
 out=$(fefo sync 2>&1 >/dev/null); rc=$?
@@ -247,7 +244,6 @@ t "mcp.json valid" 'json_ok .mcp.json'
 t "mcp.json three local servers" '[[ $(grep -cF "\"type\": \"stdio\"" .mcp.json) == 3 ]]'
 t "mcp.json skips file server" '! grep -q "filesrv" .mcp.json'
 t "mcp.json has no browse" '! grep -q "browse" .mcp.json'
-t "mcp.json has no codegraph" '! grep -q "codegraph" .mcp.json'
 t "mcp.json honors claude=off" '! grep -q "hidden" .mcp.json'
 t "claude skill is a symlink" '[[ -L .claude/skills/vault-search && $(readlink .claude/skills/vault-search) == ../../.agents/skills/vault-search ]]'
 t "mcp.json warns once for file server" '[[ $(print -r -- "$out" | grep -c "^fefo: warning: mcp filesrv uses {file:...}; Claude Code does not expand it, skipped in .mcp.json$") == 1 ]]'
@@ -260,9 +256,6 @@ snap "$ws" > "$tmp/snap_mcp"
 fefo sync >/dev/null 2>&1
 t "mcp sync idempotent" 'snap "$ws" | cmp -s - "$tmp/snap_mcp"'
 t "mcp sync --check clean" 'fefo sync --check >/dev/null 2>&1'
-
-# --- no CodeGraph remnants in generated files ------------------------------
-t "generated files no codegraph" '! grep -rqi codegraph . --exclude-dir=.git --exclude=workspace.zsh'
 
 print "PASS=$PASS FAIL=$FAIL"
 [[ $FAIL -eq 0 ]]

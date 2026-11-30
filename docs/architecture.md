@@ -117,9 +117,8 @@ written, as `"oauth": false`), `timeout=<ms>` (both; per-server timeout) and `cl
 server goes to `.mcp.json` at all, default on).
 
 Claude Code is the secondary harness and gets only what it can run: `.mcp.json` carries the manifest
-servers that are portable. It never includes `browse` (OpenCode's browser MCP), never `codegraph` (retired;
-a leftover manifest line is ignored in every generated config), nothing with a `{file:PATH}` header (Claude
-cannot expand it; one warning per sync) and nothing marked `claude=off`. `env=` becomes Claude's `env`, with
+servers that are portable. It never includes `browse` (OpenCode's browser MCP), nothing with a
+`{file:PATH}` header (Claude cannot expand it; one warning per sync) and nothing marked `claude=off`. `env=` becomes Claude's `env`, with
 `{env:VAR}` rewritten to `${VAR}`. `.claude/skills/<name>` is a relative symlink to
 `../../.agents/skills/<name>`, so a project adapter that links the same way sees no conflict.
 

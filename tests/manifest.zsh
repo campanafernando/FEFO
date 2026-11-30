@@ -154,15 +154,15 @@ perr "$f"
 t "repo free= rejected" '(( PRC != 0 )) && [[ $PERR == *"bad repo attr free"* ]]'
 
 # --- dropped statements ---------------------------------------------------
-printf 'fefo 2\ncodegraph on\n' > "$f"
+printf 'fefo 2\nbogus on\n' > "$f"
 perr "$f"
-t "codegraph statement rejected" '(( PRC != 0 )) && [[ $PERR == *"unknown statement '\''codegraph'\'' (FEFO owns the graph; remove the line)"* ]]'
+t "unknown statement rejected" '(( PRC != 0 )) && [[ $PERR == *"unknown statement '\''bogus'\''"* ]]'
 printf 'fefo 2\nai-model foo\n' > "$f"
 perr "$f"
 t "ai-model statement rejected" '(( PRC != 0 )) && [[ $PERR == *"unknown statement '\''ai-model'\''"* ]]'
-printf 'fefo 2\nrepo a ../a codegraph=off\n' > "$f"
+printf 'fefo 2\nrepo a ../a bogus=off\n' > "$f"
 perr "$f"
-t "codegraph repo attr rejected" '(( PRC != 0 )) && [[ $PERR == *"unknown repo attr '\''codegraph'\''"* ]]'
+t "unknown repo attr rejected" '(( PRC != 0 )) && [[ $PERR == *"unknown repo attr '\''bogus'\''"* ]]'
 
 # --- mcp header secret guard ---------------------------------------------
 printf 'fefo 2\nmcp p remote https://x/mcp header="Authorization=Bearer abc123"\n' > "$f"
@@ -208,20 +208,24 @@ ws1=$tmp/root_ws; mkdir -p "$ws1/.fefo" "$ws1/sub/deep"
 printf 'fefo 2\nworkspace R1\n' > "$ws1/.fefo/workspace.zsh"
 ws2=$tmp/root_ws2; mkdir -p "$ws2/.fefo"
 printf 'fefo 2\nworkspace R2\n' > "$ws2/.fefo/workspace.zsh"
-pointer=$(_fefo_workspace_pointer)
-mkdir -p "${pointer:h}"
+reg=$(_fefo_workspace_registry)
+mkdir -p "${reg:h}"
 
-t "_fefo_workspace_pointer path" '[[ $pointer == "$XDG_CONFIG_HOME/fefo/workspace" ]]'
+t "_fefo_workspace_registry path" '[[ $reg == "$XDG_CONFIG_HOME/fefo/workspaces" ]]'
 t "root walks up" '( cd "$ws1/sub/deep" && [[ $(_fefo_root) == "$ws1" ]] )'
+t "root walk-up source" '( cd "$ws1/sub/deep" && _fefo_root >/dev/null && [[ $REPLY_SRC == cwd ]] )'
 t "root FEFO_ROOT wins" '( cd "$ws1/sub" && export FEFO_ROOT=$ws2; [[ $(_fefo_root) == "$ws2" ]] )'
+t "root FEFO_ROOT source" '( cd "$ws1/sub" && export FEFO_ROOT=$ws2; _fefo_root >/dev/null && [[ $REPLY_SRC == root ]] )'
 t "root walk-up beats FEFO_WORKSPACE" '( cd "$ws1/sub" && export FEFO_WORKSPACE=$ws2; [[ $(_fefo_root) == "$ws1" ]] )'
-t "root FEFO_WORKSPACE fallback" '( cd "$tmp" && export FEFO_WORKSPACE=$ws2; [[ $(_fefo_root) == "$ws2" ]] )'
+t "root FEFO_WORKSPACE fallback" '( cd "$tmp" && export FEFO_WORKSPACE=$ws2; _fefo_root >/dev/null && [[ $REPLY == "$ws2" && $REPLY_SRC == env ]] )'
 t "root FEFO_WORKSPACE invalid skipped" '( cd "$tmp" && export FEFO_WORKSPACE=$tmp/nope; ! _fefo_root >/dev/null 2>&1 )'
-printf '%s\n' "$ws2" > "$pointer"
-t "root pointer file fallback" '( cd "$tmp" && [[ $(_fefo_root) == "$ws2" ]] )'
-printf '%s\n' "$tmp/nope" > "$pointer"
-t "root pointer invalid ignored" '( cd "$tmp" && ! _fefo_root >/dev/null 2>&1 )'
-rm -f "$pointer"
+mkdir -p "$tmp/reg_repo/sub"
+printf '%s\t%s\n' "$tmp/reg_repo" "$ws2" > "$reg"
+t "root registry fallback" '( cd "$tmp/reg_repo/sub" && _fefo_root >/dev/null && [[ $REPLY == "$ws2" && $REPLY_SRC == registry ]] )'
+t "root registry ignores unrelated dir" '( cd "$tmp" && ! _fefo_root >/dev/null 2>&1 )'
+printf '%s\n' "$ws2" > "$tmp/home/.config/fefo/workspace"
+t "root ignores a stale pointer file" '( cd "$tmp" && ! _fefo_root >/dev/null 2>&1 )'
+rm -f "$tmp/home/.config/fefo/workspace"
 t "root no workspace fails" '( cd "$tmp" && ! _fefo_root >/dev/null 2>&1 )'
 t "root from child finds manifest" '( cd "$ws1/sub" && _fefo_manifest_load && [[ $FEFO_NAME == R1 ]] )'
 

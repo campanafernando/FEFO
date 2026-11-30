@@ -5,46 +5,100 @@ _fefo_warn() { print -r -- "fefo: warning: $*" >&2; }
 
 _fefo_die() { print -r -- "fefo: $*" >&2; return 1; }
 
-_fefo_workspace_pointer() {
-  print -r -- "${XDG_CONFIG_HOME:-$HOME/.config}/fefo/workspace"
+# bookkeeping only: one "<abs repo path>\t<abs workspace>" line per known repo
+_fefo_workspace_registry() {
+  print -r -- "${XDG_CONFIG_HOME:-$HOME/.config}/fefo/workspaces"
+}
+
+# workspace owning the deepest registry entry that covers DIR; prints nothing otherwise
+_fefo_registry_lookup() {
+  emulate -L zsh
+  setopt local_options extended_glob no_unset pipe_fail typeset_silent
+  local dir=${1:A} file
+  file=$(_fefo_workspace_registry)
+  [[ -r $file ]] || return 1
+  local p w best="" bestlen=0
+  while IFS=$'\t' read -r p w || [[ -n ${p:-} ]]; do
+    [[ -n ${w:-} ]] || continue
+    p=${p:A}
+    [[ $dir == "$p" || $dir == "$p"/* ]] || continue
+    (( ${#p} > bestlen )) || continue
+    [[ -f $w/.fefo/workspace.zsh ]] || continue
+    best=${w:A}
+    bestlen=${#p}
+  done < "$file"
+  [[ -n $best ]] || return 1
+  print -r -- "$best"
+}
+
+# rewrite this workspace's registry lines, keeping every other workspace's
+_fefo_registry_write() {
+  emulate -L zsh
+  setopt local_options extended_glob no_unset pipe_fail typeset_silent
+  local ws=${1:A} file dir r p w
+  file=$(_fefo_workspace_registry)
+  local -a paths=("$ws")
+  local -A seen=()
+  for r in "${FEFO_REPOS[@]}"; do
+    _fefo_vault_repo_dir "$ws" "$r"
+    [[ -d $REPLY ]] && paths+=("$REPLY")
+  done
+  mkdir -p -- "${file:h}" || return 1
+  local tmp
+  tmp=$(mktemp "${file:h}/.workspaces.XXXXXX") || return 1
+  if [[ -f $file ]]; then
+    while IFS=$'\t' read -r p w || [[ -n ${p:-} ]]; do
+      if [[ -z ${w:-} ]]; then
+        [[ -n $p ]] && print -r -- "$p" >> "$tmp"
+      elif [[ ${w:A} != $ws ]]; then
+        print -r -- "$p"$'\t'"$w" >> "$tmp"
+      fi
+    done < "$file"
+  fi
+  for dir in "${paths[@]}"; do
+    [[ -n ${seen[$dir]:-} ]] && continue
+    seen[$dir]=1
+    print -r -- "$dir"$'\t'"$ws" >> "$tmp"
+  done
+  if [[ -f $file ]] && cmp -s "$file" "$tmp"; then
+    rm -f "$tmp"
+    return 0
+  fi
+  mv -f "$tmp" "$file" || { rm -f "$tmp"; return 1; }
+  return 0
 }
 
 _fefo_root() {
   emulate -L zsh
   setopt local_options extended_glob no_unset pipe_fail typeset_silent
+  typeset -g REPLY_SRC=""
+  local root
   if [[ -n ${FEFO_ROOT:-} ]]; then
-    print -r -- "$FEFO_ROOT"
-    return 0
-  fi
-  local d=$PWD
-  while [[ -n $d && $d != / ]]; do
-    if [[ -f $d/.fefo/workspace.zsh ]]; then
-      print -r -- "$d"
-      return 0
+    root=${FEFO_ROOT:A}
+  else
+    root=$PWD
+    while [[ -n $root && $root != / ]]; do
+      if [[ -f $root/.fefo/workspace.zsh ]]; then
+        REPLY=$root; REPLY_SRC=cwd; print -r -- "$root"; return 0
+      fi
+      root=${root:h}
+    done
+    if [[ -f /.fefo/workspace.zsh ]]; then
+      REPLY=/; REPLY_SRC=cwd; print -r -- /; return 0
     fi
-    d=${d:h}
-  done
-  if [[ -f /.fefo/workspace.zsh ]]; then
-    print -r -- /
-    return 0
-  fi
-  local ws=${FEFO_WORKSPACE:-}
-  if [[ -n $ws && -f $ws/.fefo/workspace.zsh ]]; then
-    print -r -- "${ws:A}"
-    return 0
-  fi
-  local ptr
-  ptr=$(_fefo_workspace_pointer)
-  if [[ -f $ptr ]]; then
-    local pw
-    pw=$(<$ptr)
-    pw=${pw%%$'\n'*}
-    if [[ -n $pw && -f ${pw:A}/.fefo/workspace.zsh ]]; then
-      print -r -- "${pw:A}"
-      return 0
+    local ws=${FEFO_WORKSPACE:-}
+    if [[ -n $ws && -f $ws/.fefo/workspace.zsh ]]; then
+      root=${ws:A}; REPLY_SRC=env
+    else
+      root=$(_fefo_registry_lookup "$PWD") || root=""
+      [[ -n $root ]] && REPLY_SRC=registry
     fi
+    [[ -n $root ]] || return 1
   fi
-  return 1
+  [[ -n ${REPLY_SRC:-} ]] || REPLY_SRC=root
+  REPLY=$root
+  print -r -- "$root"
+  return 0
 }
 
 _fefo_emit() {

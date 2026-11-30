@@ -82,7 +82,7 @@ _fefo_cmd_init() {
 
   local ws=${FEFO_ROOT:-}
   if [[ -z $ws ]]; then
-    # init creates/updates the workspace here: walk-up only, never the pointer file
+    # init creates/updates the workspace here: walk-up only, no global pointer
     ws=${PWD:A}
     local d=$ws
     while [[ $d != / ]]; do
@@ -115,7 +115,6 @@ _fefo_cmd_init() {
 
   _fefo_manifest_save "$manifest" || return 1
   _fefo_cmd_sync || return 1
-  _fefo_init_pointer "$ws" || _fefo_warn "could not write the workspace pointer file"
   if (( $+functions[_fefo_cmd_vault] )); then
     _fefo_cmd_vault --changed || _fefo_warn "vault refresh failed"
   fi
@@ -321,19 +320,6 @@ _fefo_init_ask_repos() {
   return 0
 }
 
-_fefo_init_pointer() {
-  emulate -L zsh
-  setopt local_options extended_glob no_unset pipe_fail typeset_silent
-  local ws=$1 ptr
-  if (( $+functions[_fefo_workspace_pointer] )); then
-    ptr=$(_fefo_workspace_pointer)
-  else
-    ptr=${XDG_CONFIG_HOME:-$HOME/.config}/fefo/workspace
-  fi
-  mkdir -p -- "${ptr:h}" || return 1
-  print -r -- "$ws" > "$ptr"
-}
-
 # ---------- sync ----------
 _fefo_cmd_sync() {
   emulate -L zsh
@@ -350,6 +336,9 @@ _fefo_cmd_sync() {
   _fefo_manifest_load "$ws/.fefo/workspace.zsh" || return 1
   FEFO_WS=$ws
   export FEFO_WS
+  if (( ! check )); then
+    _fefo_registry_write "$ws" || _fefo_warn "could not write the workspace registry"
+  fi
   FEFO_CHECK=$check
   FEFO_DRIFT=0
   export FEFO_CHECK FEFO_DRIFT
@@ -644,9 +633,11 @@ _fefo_doctor_automation() {
 _fefo_cmd_doctor() {
   emulate -L zsh
   setopt local_options extended_glob no_unset pipe_fail typeset_silent
-  local ws
-  ws=$(_fefo_root 2>/dev/null)
+  local ws="" src=""
+  _fefo_root >/dev/null 2>&1 && { ws=$REPLY; src=$REPLY_SRC; }
   local fails=0
+
+  print -r -- "workspace: ${ws:-none} (${src:-none})"
 
   # portability (read-only; ! is a warning, never fails the run)
   _fefo_os_name
@@ -788,7 +779,7 @@ _fefo_cmd_doctor() {
           print -r -- "! federation.json missing — run: fefo sync"
         fi
       else
-        print -r -- "! federation layer not exported — open a new shell (share/fefo.zsh exports OPENCODE_CONFIG from ~/.config/fefo/workspace)"
+        print -r -- "! federation layer not exported — open a new shell (share/fefo.zsh exports OPENCODE_CONFIG for the current directory)"
       fi
 
       if (( ! ${FEFO_CLAUDE:-1} )); then
@@ -802,6 +793,7 @@ _fefo_cmd_doctor() {
     fi
   else
     print -r -- "! not in a workspace"
+    print -r -- "  fix: run fefo init in the workspace, or set FEFO_WORKSPACE=/path/to/workspace"
   fi
 
   # legacy artifacts (inspect $PWD when no workspace was found)

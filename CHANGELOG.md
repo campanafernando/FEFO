@@ -45,8 +45,8 @@
   secret headers accept `{env:VAR}` or `{file:PATH}`. `.mcp.json` for Claude Code skips servers with a
   `{file:PATH}` header (it cannot expand them) and warns once.
 - Claude Code config is minimal and portable: `CLAUDE.md` imports `AGENTS.md`/`AGENTS.local.md`;
-  `.mcp.json` carries only manifest servers that Claude can run — never `browse`, never CodeGraph (a
-  leftover line is ignored), nothing with `{file:PATH}`, nothing marked `claude=off`; `{env:VAR}` becomes
+  `.mcp.json` carries only manifest servers that Claude can run — never `browse`, nothing with
+  `{file:PATH}`, nothing marked `claude=off`; `{env:VAR}` becomes
   `${VAR}` in env values too. `.claude/skills/<name>` is a relative symlink.
 - The generated refresh automation uses bare `fefo` (with a `command -v fefo` fallback), so `AGENTS.md`
   no longer embeds a machine-specific absolute path and does not diff across checkouts.

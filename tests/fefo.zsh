@@ -65,7 +65,7 @@ sedi() { if sed --version >/dev/null 2>&1; then sed -i "$@"; else sed -i '' "$@"
 # Linux ships sha256sum, macOS ships shasum
 if (( $+commands[sha256sum] )); then HASH=(sha256sum); else HASH=(shasum -a 256); fi
 
-# run init in DIR with only the libs and ask/sync/vault/pointer stubbed; prints what _fefo_ask sees
+# run init in DIR with only the libs and ask/sync/vault stubbed; prints what _fefo_ask sees
 unit_init() {
   local dir=$1; shift
   ( cd "$dir" && zsh -c '
@@ -73,7 +73,6 @@ unit_init() {
     for f in core manifest scan gen vault graph agents cmd; do source "$src/lib/$f.zsh"; done
     _fefo_cmd_sync() { return 0 }
     _fefo_cmd_vault() { return 0 }
-    _fefo_init_pointer() { return 0 }
     _fefo_ask() { print -r -- "ask:${FEFO_YES:-unset}"; REPLY=; }
     _fefo_cmd_init "$@"
   ' _ "$FEFO_ROOT" "$@" 2>&1 )
@@ -156,15 +155,17 @@ tfile "^subagents cheap$"
 tfile "^browse on$"
 tfile "^claude on$"
 t "fresh repo vault on" '! grep -q "^repo api .*vault=off" .fefo/workspace.zsh'
-t "cell pointer written" '[[ $(<$XDG_CONFIG_HOME/fefo/workspace) == $PWD ]]'
+regline="$PWD"$'\t'"$PWD"
+t "init writes registry" 'grep -qxF "$regline" "$XDG_CONFIG_HOME/fefo/workspaces"'
+t "init writes no pointer" '[[ ! -e $XDG_CONFIG_HOME/fefo/workspace ]]'
 t "agents copied by sync" '[[ -f .opencode/agents/architect.md ]]'
 t "sync generated opencode.json" '[[ -f opencode.json ]]'
 t "vault built on init" '[[ -f docs/vault/api-vault/00-INDEX.md ]]'
 t "graph built on init" '[[ -f docs/vault/graph.json ]]'
 
-# pointer makes agent commands work from outside the workspace
+# the cwd decides; outside any workspace no command resolves one
 cd "$tmp"
-t "pointer resolves from anywhere" 'fefo sync >/dev/null 2>&1'
+t "outside workspace fails (no pointer)" '! fefo sync >/dev/null 2>&1'
 cd "$ws"
 
 # init is idempotent and appends only new repos
@@ -242,13 +243,13 @@ t "sync idempotent" 'cmp -s "$tmp/before_sync.txt" "$tmp/after_sync.txt"'
 t "sync --check clean" 'fefo sync --check >/dev/null 2>&1'
 t "sync --check drift" 'printf x >> opencode.json; fefo sync --check > "$tmp/drift.log" 2>&1; grep -q "DRIFT opencode.json" "$tmp/drift.log"'
 t "sync heals drift" 'fefo sync >/dev/null 2>&1 && fefo sync --check >/dev/null 2>&1'
-t "sync outside workspace fails" 'rm -f "$XDG_CONFIG_HOME/fefo/workspace" && cd "$tmp" && ! fefo sync >/dev/null 2>&1'
+t "sync outside workspace fails" 'cd "$tmp" && ! fefo sync >/dev/null 2>&1'
 
-# codegraph is a manifest parse error now
+# unknown manifest statements are a parse error
 ws4=$tmp/c4/ws; newws "$ws4"; mkrepo "$ws4/api" docs; cd "$ws4"
 fefo init --yes >/dev/null 2>&1
-print -r -- 'codegraph on' >> .fefo/workspace.zsh
-t "codegraph statement rejected" 'fefo sync > "$tmp/cg.log" 2>&1; grep -q "codegraph.*FEFO owns the graph" "$tmp/cg.log"'
+print -r -- 'bogus on' >> .fefo/workspace.zsh
+t "unknown statement rejected" 'fefo sync > "$tmp/cg.log" 2>&1; grep -q "unknown statement .bogus." "$tmp/cg.log"'
 sedi '$d' .fefo/workspace.zsh
 t "sync after fix" 'fefo sync >/dev/null 2>&1'
 
@@ -352,9 +353,9 @@ fefo sync >/dev/null 2>&1
 
 # doctor outside a workspace
 tx=$tmp/c7/empty; newws "$tx"; cd "$tx"
-rm -f "$XDG_CONFIG_HOME/fefo/workspace"
 fefo doctor > "$tmp/out.log" 2>&1
 t "doctor outside workspace" 'grep -q "^! not in a workspace$" "$tmp/out.log"'
+t "doctor outside workspace hint" 'grep -q "run fefo init in the workspace, or set FEFO_WORKSPACE=" "$tmp/out.log"'
 # legacy marker without a workspace -> rc 1
 mkdir -p .fefo .cursor; printf '{}' > .fefo/workspace.json
 t "doctor legacy rc 1" 'fefo doctor >"$tmp/doc3.log" 2>&1; [[ $? -eq 1 ]]'
@@ -383,9 +384,85 @@ t "update runs installer" '"$fake/bin/fefo" update --yes >"$tmp/upd2.log" 2>&1 &
 t "update then sync" 'grep -q "fefo: update done" "$tmp/upd2.log" && [[ -f opencode.json ]]'
 
 cd "$tmp"
-rm -f "$XDG_CONFIG_HOME/fefo/workspace"
 fefo update --yes > "$tmp/upd3.log" 2>&1
 t "update outside workspace warns" 'grep -q "not in a FEFO workspace" "$tmp/upd3.log"'
+
+# ---------- federation: the cwd decides ----------
+mkdir -p "$tmp/fed"
+wsA=$tmp/fed/A/ws; wsB=$tmp/fed/B/ws; ext=$tmp/fed-ext/repo; plain=$tmp/fed-plain
+newws "$wsA"; newws "$wsB"; newws "$plain"
+mkrepo "$wsA/app" docs
+mkrepo "$ext" docs
+reg=$XDG_CONFIG_HOME/fefo/workspaces
+cd "$wsA"; t "fed init A" 'fefo init --yes >/dev/null 2>&1'
+cd "$wsB"; t "fed init B" 'fefo init --yes --repo "$ext" >/dev/null 2>&1'
+regline() { print -r -- "$1"$'\t'"$2"; }
+reg_has() { grep -qxF -- "$(regline "$1" "$2")" "$reg"; }
+t "fed registry: workspace A" 'reg_has "$wsA" "$wsA"'
+t "fed registry: repo of A" 'reg_has "$wsA/app" "$wsA"'
+t "fed registry: workspace B" 'reg_has "$wsB" "$wsB"'
+t "fed registry: out-of-tree repo of B" 'reg_has "$ext" "$wsB"'
+
+wsrc() { ( cd "$1" && zsh -c 'source "$1/lib/core.zsh"; _fefo_root >/dev/null && print -r -- "$REPLY $REPLY_SRC"' _ "$FEFO_ROOT" ); }
+t "fed resolve A by cwd" '[[ $(wsrc "$wsA") == "$wsA cwd" ]]'
+t "fed resolve nested A by cwd" '[[ $(wsrc "$wsA/app") == "$wsA cwd" ]]'
+t "fed resolve B by cwd" '[[ $(wsrc "$wsB") == "$wsB cwd" ]]'
+t "fed resolve B repo by registry" '[[ $(wsrc "$ext") == "$wsB registry" ]]'
+t "fed resolve plain dir fails" '[[ -z $(wsrc "$plain") ]]'
+
+( cd "$wsA" && fefo doctor > "$tmp/fed/doctor-a.log" 2>&1 ) || true
+( cd "$ext" && fefo doctor > "$tmp/fed/doctor-ext.log" 2>&1 ) || true
+t "fed doctor line cwd" 'grep -qx "workspace: $wsA (cwd)" "$tmp/fed/doctor-a.log"'
+t "fed doctor line registry" 'grep -qx "workspace: $wsB (registry)" "$tmp/fed/doctor-ext.log"'
+
+printf '%s\n' "$wsA" > "$XDG_CONFIG_HOME/fefo/workspace"
+cp "$reg" "$tmp/fed/reg.before"
+cd "$wsA"; t "fed init A rerun" 'fefo init --yes >/dev/null 2>&1'
+t "fed registry idempotent" 'diff <(sort "$tmp/fed/reg.before") <(sort "$reg") >/dev/null'
+t "fed registry keeps B" 'reg_has "$wsB" "$wsB" && reg_has "$ext" "$wsB"'
+
+t "fed registry resolves out-of-tree repo" '[[ $(wsrc "$ext") == "$wsB registry" ]]'
+t "fed stale pointer ignored" '[[ -z $(wsrc "$plain") ]]'
+t "fed init leaves a stale pointer alone" '[[ $(<$XDG_CONFIG_HOME/fefo/workspace) == $wsA ]]'
+( cd "$plain" && fefo doctor > "$tmp/fed/doctor-plain.log" 2>&1 ) || true
+t "fed doctor unresolved" 'grep -qx "workspace: none (none)" "$tmp/fed/doctor-plain.log" && grep -qx "! not in a workspace" "$tmp/fed/doctor-plain.log"'
+t "fed doctor unresolved hint" 'grep -q "run fefo init in the workspace, or set FEFO_WORKSPACE=" "$tmp/fed/doctor-plain.log"'
+t "fed agent command unresolved rc 1" '( cd "$plain" && ! fefo sync >/dev/null 2>&1 )'
+t "fed env override" '[[ $( (cd "$plain" && export FEFO_WORKSPACE=$wsA; wsrc "$plain") ) == "$wsA env" ]]'
+
+zout=$( ( unset OPENCODE_CONFIG FEFO_WORKSPACE
+  cd "$wsA"
+  zsh -c 'source "$1/share/fefo.zsh"
+    print -r -- "${FEFO_WORKSPACE:-none}:${OPENCODE_CONFIG:-none}"
+    cd "$2"; print -r -- "${FEFO_WORKSPACE:-none}:${OPENCODE_CONFIG:-none}"
+    cd "$3"; print -r -- "${FEFO_WORKSPACE:-none}:${OPENCODE_CONFIG:-none}"
+    cd "$4"; print -r -- "${FEFO_WORKSPACE:-none}:${OPENCODE_CONFIG:-none}"' _ "$FEFO_ROOT" "$wsB" "$ext" "$plain" ) )
+t "zsh hook follows cd" 'zl=(${(f)zout}); [[ ${#zl} -eq 4 && $zl[1] == "$wsA:$wsA/.fefo/federation.json" && $zl[2] == "$wsB:$wsB/.fefo/federation.json" && $zl[3] == "$wsB:$wsB/.fefo/federation.json" && $zl[4] == "none:none" ]]'
+hooked=$(zsh -c 'source "$1/share/fefo.zsh"; print -r -- "${chpwd_functions[(I)_fefo_federation]}"' _ "$FEFO_ROOT")
+t "zsh chpwd hook registered" '[[ $hooked == 1 ]]'
+pout=$( ( unset FEFO_WORKSPACE; export OPENCODE_CONFIG=/custom/config
+  zsh -c 'source "$1/share/fefo.zsh"; cd "$2"; print -r -- "${OPENCODE_CONFIG:-none}:${FEFO_WORKSPACE:-none}"' _ "$FEFO_ROOT" "$wsB" ) )
+t "zsh preset config untouched" '[[ $pout == "/custom/config:none" ]]'
+
+bout=$( ( unset OPENCODE_CONFIG FEFO_WORKSPACE
+  cd "$wsA"
+  bash -c 'source "$1/share/fefo.sh"
+    case ";${PROMPT_COMMAND:-};" in *";_fefo_federation;"*) ;; *) exit 9 ;; esac
+    printf "%s\n" "${FEFO_WORKSPACE:-none}"
+    cd "$2"; _fefo_federation; printf "%s\n" "${FEFO_WORKSPACE:-none}"
+    cd "$3"; _fefo_federation; printf "%s\n" "${FEFO_WORKSPACE:-none}"
+    cd "$4"; _fefo_federation; printf "%s\n" "${FEFO_WORKSPACE:-none}"' _ "$FEFO_ROOT" "$wsB" "$ext" "$plain" ) )
+t "bash hook follows cd" 'bl=(${(f)bout}); [[ ${#bl} -eq 4 && $bl[1] == "$wsA" && $bl[2] == "$wsB" && $bl[3] == "$wsB" && $bl[4] == "none" ]]'
+bout=$( ( unset FEFO_WORKSPACE; export OPENCODE_CONFIG=/custom/config
+  bash -c 'source "$1/share/fefo.sh"; cd "$2"; printf "%s:%s\n" "${OPENCODE_CONFIG:-none}" "${FEFO_WORKSPACE:-none}"' _ "$FEFO_ROOT" "$wsB" ) )
+t "bash preset config untouched" '[[ $bout == "/custom/config:none" ]]'
+
+sout=$( ( unset OPENCODE_CONFIG FEFO_WORKSPACE
+  cd "$wsA"
+  sh -c '. "$1/share/fefo.sh"
+    printf "%s\n" "${FEFO_WORKSPACE:-none}"
+    cd "$2"; _fefo_federation; printf "%s\n" "${FEFO_WORKSPACE:-none}"' _ "$FEFO_ROOT" "$ext" ) )
+t "sh hook follows cd" 'sl=(${(f)sout}); [[ ${#sl} -eq 2 && $sl[1] == "$wsA" && $sl[2] == "$wsB" ]]'
 
 # ---------- integ: needs gen-method/kb-build/kb-graph; run with FEFO_INTEG=1 ----------
 if [[ ${FEFO_INTEG:-0} == 1 ]]; then

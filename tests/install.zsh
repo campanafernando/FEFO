@@ -364,7 +364,7 @@ mkpkg $tmp/u/old '2 (test)' old
 tgz1=$tmp/u/old.tgz; (cd $tmp/u/old && tar -czf $tgz1 FEFO)
 FEFO_INSTALL_TARBALL=file://$tgz1 zsh $FEFO_ROOT/install.zsh --dir $tmp/u/fefo ${=IN} >/dev/null 2>&1
 mkdir -p $XDG_CONFIG_HOME/fefo
-print -r -- $tmp/u/ws > $XDG_CONFIG_HOME/fefo/workspace
+print -r -- 'mine' > $XDG_CONFIG_HOME/fefo/keep
 print -r -- 'mine 1' > $XDG_CONFIG_HOME/fefo/config.zsh
 cp $HOME/.zshrc $tmp/u/zshrc.before
 mkpkg $tmp/u/new '9.9 (test)' new
@@ -377,7 +377,7 @@ rc=$?
 t "update: rc 0" '(( $rc == 0 ))'
 t "update: version printed" 'grep -q "fefo 9.9 (test)" $tmp/u/up.out'
 t "update: tree swapped" '[[ -f $tmp/u/fefo/lib/only-new && ! -e $tmp/u/fefo/lib/marker && ! -e $tmp/u/fefo.old ]]'
-t "update: config kept" '[[ $(<$XDG_CONFIG_HOME/fefo/workspace) == $tmp/u/ws && -f $XDG_CONFIG_HOME/fefo/config.zsh ]]'
+t "update: config kept" '[[ $(<$XDG_CONFIG_HOME/fefo/keep) == mine && -f $XDG_CONFIG_HOME/fefo/config.zsh ]]'
 t "update: zshrc untouched" 'cmp -s $HOME/.zshrc $tmp/u/zshrc.before'
 t "update: helper refreshed" 'grep -q "# updated helper" $H/fefo.zsh'
 
@@ -401,22 +401,23 @@ zsh $FEFO_ROOT/install.zsh --uninstall --yes >/dev/null 2>&1
 t "uninstall: --from checkout kept" '[[ -f $FEFO_ROOT/bin/fefo ]]'
 t "uninstall: from link/block/helper gone" '[[ ! -e $HOME/.local/bin/fefo && ! -e $XDG_DATA_HOME/fefo && ! -e $XDG_DATA_HOME/fefo/install-cache ]]'
 
-# 5. shell: OPENCODE_CONFIG/FEFO_WORKSPACE from the workspace pointer file
+# 5. shell: OPENCODE_CONFIG/FEFO_WORKSPACE from the current directory
 env_for e
 src="source $FEFO_ROOT/share/fefo.zsh; print -r -- \${FEFO_WORKSPACE:-none}; print -r -- \${OPENCODE_CONFIG:-none}"
 ws=$tmp/e/ws; mkdir -p $ws/.fefo $XDG_CONFIG_HOME/fefo
+printf 'fefo 2\nworkspace E\n' > $ws/.fefo/workspace.zsh
 print -r -- '{}' > $ws/.fefo/federation.json
-print -r -- $ws > $XDG_CONFIG_HOME/fefo/workspace
-zsh -c "$src" > $tmp/e/on.out
-t "shell: pointer exports federation" '[[ $(sed -n 1p $tmp/e/on.out) == $ws && $(sed -n 2p $tmp/e/on.out) == $ws/.fefo/federation.json ]]'
-OPENCODE_CONFIG=/custom/config zsh -c "$src" > $tmp/e/preset.out
+print -r -- $ws > $XDG_CONFIG_HOME/fefo/workspace # stale pointer: must be ignored
+zsh -c "cd $ws; $src" > $tmp/e/on.out
+t "shell: cwd exports federation" '[[ $(sed -n 1p $tmp/e/on.out) == $ws && $(sed -n 2p $tmp/e/on.out) == $ws/.fefo/federation.json ]]'
+OPENCODE_CONFIG=/custom/config zsh -c "cd $ws; $src" > $tmp/e/preset.out
 t "shell: preset OPENCODE_CONFIG untouched" '[[ $(sed -n 1p $tmp/e/preset.out) == none && $(sed -n 2p $tmp/e/preset.out) == /custom/config ]]'
 rm -f $ws/.fefo/federation.json
-zsh -c "$src" > $tmp/e/nofed.out
+zsh -c "cd $ws; $src" > $tmp/e/nofed.out
 t "shell: no federation.json, nothing" '[[ $(sed -n 1p $tmp/e/nofed.out) == none && $(sed -n 2p $tmp/e/nofed.out) == none ]]'
+zsh -c "cd $tmp; $src" > $tmp/e/outside.out
+t "shell: unrelated dir, nothing" '[[ $(sed -n 1p $tmp/e/outside.out) == none && $(sed -n 2p $tmp/e/outside.out) == none ]]'
 rm -f $XDG_CONFIG_HOME/fefo/workspace
-zsh -c "$src" > $tmp/e/nopointer.out
-t "shell: no pointer, nothing" '[[ $(sed -n 1p $tmp/e/nopointer.out) == none && $(sed -n 2p $tmp/e/nopointer.out) == none ]]'
 t "completion: current commands" 'grep -q "init:create or reconfigure" $FEFO_ROOT/share/fefo.zsh && grep -q "update:update FEFO" $FEFO_ROOT/share/fefo.zsh && grep -q "vault:build code vaults" $FEFO_ROOT/share/fefo.zsh'
 t "completion: dropped commands" '! grep -q "add:add repo\|model:set model policy\|agents:install agents\|status:show workspace status" $FEFO_ROOT/share/fefo.zsh'
 t "completion: no --flag=value specs" '! sed -n "/^_fefo()/,/^}/p" $FEFO_ROOT/share/fefo.zsh | grep -qE -- "--(name|query|out|port|repo)="'
@@ -426,23 +427,20 @@ t "completion: no tcp flags" '! grep -qE -- "--port|--open" $FEFO_ROOT/share/fef
 # 5b. share/fefo.sh: same federation export for POSIX shells
 env_for s
 ws=$tmp/s/ws; mkdir -p $ws/.fefo $XDG_CONFIG_HOME/fefo
+printf 'fefo 2\nworkspace S\n' > $ws/.fefo/workspace.zsh
 print -r -- '{}' > $ws/.fefo/federation.json
-print -r -- $ws > $XDG_CONFIG_HOME/fefo/workspace
+print -r -- $ws > $XDG_CONFIG_HOME/fefo/workspace # stale pointer: must be ignored
 src=". $FEFO_ROOT/share/fefo.sh; printf '%s\n%s\n' \"\${FEFO_WORKSPACE:-none}\" \"\${OPENCODE_CONFIG:-none}\""
-sh -c "$src" > $tmp/s/on.out
-t "sh: pointer exports federation" '[[ $(sed -n 1p $tmp/s/on.out) == $ws && $(sed -n 2p $tmp/s/on.out) == $ws/.fefo/federation.json ]]'
-printf '%s' $ws > $XDG_CONFIG_HOME/fefo/workspace # no trailing newline
-sh -c "$src" > $tmp/s/nonl.out
-t "sh: pointer without newline" '[[ $(sed -n 1p $tmp/s/nonl.out) == $ws ]]'
-print -r -- $ws > $XDG_CONFIG_HOME/fefo/workspace
-OPENCODE_CONFIG=/custom/config sh -c "$src" > $tmp/s/preset.out
+sh -c "cd $ws; $src" > $tmp/s/on.out
+t "sh: cwd exports federation" '[[ $(sed -n 1p $tmp/s/on.out) == $ws && $(sed -n 2p $tmp/s/on.out) == $ws/.fefo/federation.json ]]'
+OPENCODE_CONFIG=/custom/config sh -c "cd $ws; $src" > $tmp/s/preset.out
 t "sh: preset OPENCODE_CONFIG untouched" '[[ $(sed -n 1p $tmp/s/preset.out) == none && $(sed -n 2p $tmp/s/preset.out) == /custom/config ]]'
 rm -f $ws/.fefo/federation.json
-sh -c "$src" > $tmp/s/nofed.out
+sh -c "cd $ws; $src" > $tmp/s/nofed.out
 t "sh: no federation.json, nothing" '[[ $(sed -n 1p $tmp/s/nofed.out) == none && $(sed -n 2p $tmp/s/nofed.out) == none ]]'
+sh -c "cd $tmp; $src" > $tmp/s/outside.out
+t "sh: unrelated dir, nothing" '[[ $(sed -n 1p $tmp/s/outside.out) == none && $(sed -n 2p $tmp/s/outside.out) == none ]]'
 rm -f $XDG_CONFIG_HOME/fefo/workspace
-sh -c "$src" > $tmp/s/nopointer.out
-t "sh: no pointer, nothing" '[[ $(sed -n 1p $tmp/s/nopointer.out) == none && $(sed -n 2p $tmp/s/nopointer.out) == none ]]'
 
 print "PASS=$PASS FAIL=$FAIL"
 [[ $FAIL -eq 0 ]]

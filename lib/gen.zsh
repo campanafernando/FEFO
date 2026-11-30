@@ -84,8 +84,6 @@ _fefo_gen_opencode() {
   fi
   local m mtype mtarget
   for m in "${FEFO_MCPS[@]}"; do
-    # CodeGraph is retired: a leftover manifest line is ignored in every generated config.
-    [[ $m == codegraph ]] && continue
     mtype=${FEFO_M_TYPE[$m]}
     mtarget=${FEFO_M_TARGET[$m]}
     local extra=''
@@ -503,13 +501,10 @@ _fefo_gen_mcp_json() {
   [[ -f "$ws/.fefo/template" ]] && template_checkout=1
 
   # Claude is the secondary harness: only portable servers, never OpenCode-only ones.
-  # browse is the built-in OpenCode browser MCP; codegraph is retired. Per-server opt-out: claude=off.
+  # Per-server opt-out: claude=off.
   local -a srv=()
   local m
   for m in "${FEFO_MCPS[@]}"; do
-    case $m in
-      codegraph) continue ;;
-    esac
     [[ ${FEFO_M_CLAUDE[$m]:-} == off ]] && continue
     # Claude Code cannot expand {file:...}; a skipped server must not break the file.
     if [[ ${FEFO_M_HEADERS[$m]:-} == *'{file:'* ]]; then

@@ -6,17 +6,61 @@ unalias cmg 2>/dev/null
 unalias doit 2>/dev/null
 unalias bng 2>/dev/null
 
-# Federate the workspace's generated config into OpenCode unless the user set one.
+# Federate the workspace of the current directory into OpenCode. Resolution:
+# nearest .fefo/workspace.zsh, explicit FEFO_WORKSPACE, the registry map.
+# A value preset before this file loads is never overridden.
 _fefo_federation() {
   emulate -L zsh; setopt local_options extended_glob no_unset
-  [[ -n ${OPENCODE_CONFIG:-} ]] && return 0
-  local pointer=${XDG_CONFIG_HOME:-$HOME/.config}/fefo/workspace ws=""
-  [[ -r $pointer ]] || return 0
-  IFS= read -r ws < "$pointer" 2>/dev/null || true
-  [[ -n $ws && -f $ws/.fefo/federation.json ]] || return 0
-  export FEFO_WORKSPACE=$ws OPENCODE_CONFIG=$ws/.fefo/federation.json
+  (( ${_FEFO_SHELL_LOCK:-0} )) && return 0
+  local cfg=${XDG_CONFIG_HOME:-$HOME/.config}
+  local phys=${PWD:A} d=$PWD ws="" p w best="" bestlen=0
+  while :; do
+    if [[ -f $d/.fefo/workspace.zsh ]]; then ws=$d; break; fi
+    [[ $d == / ]] && break
+    d=${d:h}
+  done
+  if [[ -z $ws && -n ${FEFO_WORKSPACE:-} && ${FEFO_WORKSPACE:A} != ${_FEFO_SHELL_WS:-} ]]; then
+    ws=${FEFO_WORKSPACE:A}
+  fi
+  if [[ -z $ws && -r $cfg/fefo/workspaces ]]; then    while IFS=$'\t' read -r p w || [[ -n ${p:-} ]]; do
+      [[ -n ${w:-} ]] || continue
+      p=${p:A}
+      [[ $PWD == "$p" || $PWD == "$p"/* || $phys == "$p" || $phys == "$p"/* ]] || continue
+      (( ${#p} > bestlen )) || continue
+      best=${w:A}
+      bestlen=${#p}
+    done < "$cfg/fefo/workspaces"
+    [[ -n $best ]] && ws=$best
+  fi
+  local target=""
+  [[ -n $ws && -f $ws/.fefo/federation.json ]] && target=$ws/.fefo/federation.json
+  if [[ -n $target ]]; then
+    export FEFO_WORKSPACE=$ws OPENCODE_CONFIG=$target
+    _FEFO_SHELL_WS=$ws _FEFO_SHELL_CFG=$target
+  else
+    [[ ${OPENCODE_CONFIG:-} == "${_FEFO_SHELL_CFG:-}" ]] && unset OPENCODE_CONFIG
+    [[ ${FEFO_WORKSPACE:-} == "${_FEFO_SHELL_WS:-}" ]] && unset FEFO_WORKSPACE
+    _FEFO_SHELL_WS="" _FEFO_SHELL_CFG=""
+  fi
+  return 0
 }
+
+# values already set by the user belong to the user; ours look like our export
+if [[ -n ${OPENCODE_CONFIG:-} && -n ${FEFO_WORKSPACE:-} \
+      && $OPENCODE_CONFIG == ${FEFO_WORKSPACE:A}/.fefo/federation.json ]]; then
+  _FEFO_SHELL_WS=$FEFO_WORKSPACE _FEFO_SHELL_CFG=$OPENCODE_CONFIG
+elif [[ -n ${OPENCODE_CONFIG:-} || -n ${FEFO_WORKSPACE:-} ]]; then
+  _FEFO_SHELL_LOCK=1
+fi
 _fefo_federation
+
+autoload -Uz add-zsh-hook 2>/dev/null || true
+if (( $+functions[add-zsh-hook] )); then
+  add-zsh-hook chpwd _fefo_federation
+else
+  typeset -ga chpwd_functions
+  (( ${chpwd_functions[(I)_fefo_federation]} )) || chpwd_functions+=(_fefo_federation)
+fi
 
 _fefo_mtime() {
   emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail

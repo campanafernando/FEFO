@@ -155,6 +155,10 @@ stopped subagents by session id.
 
 ## Agents and skills
 
+FEFO ships the `vault-search` skill and recommends two more: ponytail (code style) and caveman
+(agent brevity). Everything else is an OpenCode builtin — browse, sessions, subagents, worktrees,
+automations. FEFO adds no other tool or index.
+
 `fefo init` and `fefo sync` copy missing default agents into
 `.opencode/agents/` (23 subagents, `mode: subagent`, no model pin) and the
 `vault-search` skill into `.agents/skills/` (and, with Claude on, a relative
@@ -169,7 +173,7 @@ is recommended for cheap workers and higher free-model limits.
 
 With `claude on` (default) FEFO also writes `CLAUDE.md` (imports `AGENTS.md` and `AGENTS.local.md`),
 `.mcp.json` and `.claude/skills/`. Claude is the secondary harness: `.mcp.json` carries only the portable
-servers declared in the manifest — no `browse`, no CodeGraph, nothing with a `{file:PATH}` header, and
+servers declared in the manifest — no `browse`, nothing with a `{file:PATH}` header, and
 nothing marked `claude=off`. Basic support: no OpenCode model pinning; subagents run on Claude models.
 
 ## More

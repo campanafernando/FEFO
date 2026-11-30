@@ -117,9 +117,6 @@ _fefo_manifest_parse() {
       vault)
         [[ ${words[2]:-} == on ]] && FEFO_VAULT=1 || FEFO_VAULT=0
         ;;
-      codegraph)
-        _fefo_die "$file:$lineno: unknown statement 'codegraph' (FEFO owns the graph; remove the line)"; return 1
-        ;;
       claude)
         [[ ${words[2]:-} == on ]] && FEFO_CLAUDE=1 || FEFO_CLAUDE=0
         ;;
@@ -166,9 +163,6 @@ _fefo_manifest_parse() {
             free)
               [[ $val == (on|zdr|off) ]] || { _fefo_die "$file:$lineno: bad repo attr free='$val' (on|zdr|off)"; return 1; }
               FEFO_R_FREE[$name]=$val
-              ;;
-            codegraph)
-              _fefo_die "$file:$lineno: unknown repo attr 'codegraph' (FEFO owns the graph; remove it)"; return 1
               ;;
             test) FEFO_R_TEST[$name]=$val ;;
             lint) FEFO_R_LINT[$name]=$val ;;
