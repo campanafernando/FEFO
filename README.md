@@ -11,7 +11,9 @@ plugin, mode, or slash command.
 
 ## Requirements
 
-- zsh 5.8+ and git on Linux or macOS; OpenCode minimum 2.4.3 (Desktop 2.4.3 has the Automations view)
+- zsh 5.8+ and git on Linux, WSL or macOS; OpenCode minimum 2.4.3 (Desktop 2.4.3 has the Automations view)
+- The installer adds zsh through the distro package manager when it is missing (`--no-deps` only prints
+  the command)
 - Recommended, detected by `fefo doctor`: `browse` (browser MCP), ponytail plugin, caveman skill.
 
 ## Install
@@ -22,9 +24,10 @@ Install built in: one line, no clone.
 curl -fsSL https://raw.githubusercontent.com/campanafernando/FEFO/main/install.sh | sh
 ```
 
-Installs the `fefo` CLI (link in `~/.local/bin`), the cmg/bng/doit helpers
-(`~/.local/share/fefo/share/fefo.zsh`, sourced from `~/.zshrc`), and opt-in
-OpenCode components (browse, ponytail, caveman). Flags: `--dir`, `--ref`,
+Installs the `fefo` CLI (link in `~/.local/bin`), the shell helpers
+(`~/.local/share/fefo/share/`: `fefo.zsh` for zsh, with cmg/bng/doit, and `fefo.sh`, POSIX, which exports
+`FEFO_WORKSPACE`/`OPENCODE_CONFIG`), and opt-in OpenCode components (browse, ponytail, caveman). The
+zsh block goes to `~/.zshrc`; a login shell that is not zsh gets a block in `~/.profile` sourcing `fefo.sh`. Flags: `--dir`, `--ref`,
 `--yes`, `--with-all`, `--uninstall`, `--update`, `--from`; env:
 `FEFO_INSTALL_TARBALL`, `FEFO_INSTALL_DRY`, `FEFO_REF`, `FEFO_DIR`.
 `--update` replaces the install in place and keeps `~/.config/fefo`; uninstall: the same one-liner with `sh -s -- --uninstall`.
@@ -63,7 +66,7 @@ You:
 | `fefo init [--yes] [--reconfigure] [--name N] [--repo PATH]...` | create or update a workspace |
 | `fefo update [--yes]` | update FEFO, then sync and refresh vaults |
 | `fefo doctor` | check tools, manifest, sync, vaults, graph, automation, federation |
-| `fefo graph [--out FILE] [--port N] [--open]` | open or write the visual graph |
+| `fefo graph [--out FILE]` | write and open the visual graph (`--out` writes without opening) |
 
 Agents (`AGENTS.md` drives the orchestrator and subagents; you rarely run them):
 

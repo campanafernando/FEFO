@@ -21,8 +21,9 @@
   (`kind<TAB>label<TAB>path:line<TAB>id<TAB>layer`, ids `repo:`/`mod:`/`sym:`/
   `route:`/`model:`/`contract:`/`commit:`/`note:`/`ws:`). `fefo graph --query
   <term>` ranks exact label › prefix › substring › path, cap 20.
-- Graph viewer: `fefo graph [--out FILE] [--port N] [--open]`, vanilla JS, no
-  network, layer and kind filters, search with neighbours, click panel.
+- Graph viewer: `fefo graph [--out FILE]` writes a self-contained HTML and opens it from `file://`
+  (`open`/`xdg-open`/`wslview`/`cmd.exe`); no local server, no port, `FEFO_NO_OPEN=1` for tests.
+  Vanilla JS, no network, layer and kind filters, search with neighbours, click panel.
 - Refresh: `refresh off|session|<N>m|<N>h` (default `30m`); the orchestrator
   creates one `fefo-refresh` automation (`vault --fetch --changed`) that runs
   in the workspace; `fefo doctor` reports its state.
@@ -36,6 +37,11 @@
 - Installer: one-liner tarball install keeps `~/.config/fefo`; `--update`
   swaps `FEFO_HOME` in place; no model or agent setup prompts; components
   browse, ponytail, caveman stay opt-in.
+- Portability: `install.sh` installs zsh through the distro package manager when it is missing (apt, dnf,
+  yum, pacman, zypper, apk, brew), or prints the exact command with `--no-deps`; a non-zsh login shell
+  gets a `~/.profile` block sourcing the POSIX `share/fefo.sh`; `fefo doctor` reports OS (Darwin/Linux/WSL),
+  zsh version, BSD/GNU tool differences and the opener; tests are BSD-safe and `tests/portability.sh`
+  guards the entry points.
 - Manifest DSL: `refresh`, `free`, repo attrs `parent= ref= free=`, blank
   lines and `#` comments; MCP headers that look secret must use `{env:VAR}`.
 - Performance: `fefo vault` cold 1.5–11 s on repos of 425–1,160 tracked

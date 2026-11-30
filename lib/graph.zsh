@@ -447,21 +447,59 @@ _fefo_graph_query() {  # <term>; prints kind TAB label TAB path:line
 
 # ---------- viewer ----------
 
+_fefo_os_name() {  # REPLY = Darwin | Linux | Linux (WSL) | <uname -s> | unknown
+  emulate -L zsh; setopt local_options no_unset
+  local s
+  s=$(command uname -s 2>/dev/null)
+  if [[ ${s:-} == Linux ]] && command grep -qi microsoft /proc/version 2>/dev/null; then
+    REPLY='Linux (WSL)'
+  else
+    REPLY=${s:-unknown}
+  fi
+}
+
+_fefo_opener() {  # REPLY = command that opens a file; rc 1 when none
+  emulate -L zsh; setopt local_options no_unset
+  _fefo_os_name
+  local -a cand
+  case $REPLY in
+    Darwin) cand=(open) ;;
+    'Linux (WSL)') cand=(wslview cmd.exe xdg-open) ;;
+    *) cand=(xdg-open open) ;;
+  esac
+  local c
+  for c in "${cand[@]}"; do
+    (( $+commands[$c] )) && { REPLY=$c; return 0; }
+  done
+  REPLY=
+  return 1
+}
+
+_fefo_open_file() {  # <file>: open it in the background, silent on failure
+  emulate -L zsh; setopt local_options no_unset
+  local f=$1
+  _fefo_opener || return 1
+  case $REPLY in
+    cmd.exe) command cmd.exe /c start "" "$(command wslpath -w "$f" 2>/dev/null || print -r -- "$f")" >/dev/null 2>&1 &! ;;
+    *) command $REPLY "$f" >/dev/null 2>&1 &! ;;
+  esac
+  return 0
+}
+
 _fefo_cmd_graph() {
   emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
-  local port="" open=0 out="" query=""
+  local out="" query=""
   while (( $# )); do
     case $1 in
       --query) [[ -n ${2:-} ]] || { _fefo_die "--query needs TERM"; return 2; }; query=$2; shift 2 ;;
-      --port) [[ -n ${2:-} ]] || { _fefo_die "--port needs N"; return 2; }; port=$2; shift 2 ;;
-      --open) open=1; shift ;;
       --out) [[ -n ${2:-} ]] || { _fefo_die "--out needs FILE"; return 2; }; out=$2; shift 2 ;;
+      --port|--open) _fefo_die "$1 is gone: the graph opens as a local file"; return 2 ;;
       *) _fefo_die "unknown option: $1"; return 2 ;;
     esac
   done
   if [[ -n $query ]]; then
-    if [[ -n $port || $open == 1 || -n $out ]]; then
-      _fefo_die "--query cannot be combined with --port/--open/--out"; return 2
+    if [[ -n $out ]]; then
+      _fefo_die "--query cannot be combined with --out"; return 2
     fi
     _fefo_graph_query "$query"
     return $?
@@ -476,7 +514,6 @@ _fefo_cmd_graph() {
   local slug
   slug=$(_fefo_slug "${root:t}")
   local cachedir="${XDG_CACHE_HOME:-$HOME/.cache}/fefo/$slug"
-  mkdir -p "$cachedir" || { _fefo_die "cannot create $cachedir"; return 1; }
   local jsonfile="$root/docs/vault/graph.json"
   if [[ ! -f "$jsonfile" ]]; then
     _fefo_graph_build "$root" || return 1
@@ -495,50 +532,11 @@ _fefo_cmd_graph() {
     printf '%s' "$html" > "$out" || { _fefo_die "cannot write $out"; return 1; }
     return 0
   fi
+  mkdir -p "$cachedir" || { _fefo_die "cannot create $cachedir"; return 1; }
   local outfile="$cachedir/know-graph.html"
   printf '%s' "$html" > "$outfile" || { _fefo_die "cannot write $outfile"; return 1; }
-
-  zmodload zsh/net/tcp
-  local lfd user_port=0
-  if [[ -n "$port" ]]; then user_port=1; fi
-  if (( user_port )); then
-    ztcp -l "$port" 2>/dev/null || { _fefo_die "port busy: $port"; return 1; }
-    lfd=$REPLY
-  else
-    port=7737
-    while ! ztcp -l "$port" 2>/dev/null; do
-      (( port++ ))
-      (( port > 7800 )) && { _fefo_die "no free port"; return 1; }
-    done
-    lfd=$REPLY
-  fi
-
-  print "know-graph: http://127.0.0.1:$port/"
-
-  if (( open )); then
-    local url="http://127.0.0.1:$port/"
-    if command -v open >/dev/null 2>&1; then
-      open "$url" >/dev/null 2>&1 &
-    elif command -v xdg-open >/dev/null 2>&1; then
-      xdg-open "$url" >/dev/null 2>&1 &
-    fi
-  fi
-
-  trap 'ztcp -c '"$lfd"' 2>/dev/null; exit 0' INT TERM
-  while true; do
-    ztcp -a "$lfd" 2>/dev/null || break
-    local cfd=$REPLY
-    local req="" rpath=""
-    IFS= read -r -t 2 -u "$cfd" req 2>/dev/null || true
-    rpath=${req#GET }
-    rpath=${rpath%% *}
-    if [[ "$rpath" == "/" || "$rpath" == "/index.html" ]]; then
-      print -rnu "$cfd" -- "HTTP/1.1 200 OK"$'\r\n'"Content-Type: text/html; charset=utf-8"$'\r\n'"Connection: close"$'\r\n\r\n'
-      cat "$outfile" >&$cfd
-    else
-      print -rnu "$cfd" -- "HTTP/1.1 404 Not Found"$'\r\n'"Content-Type: text/plain"$'\r\n'"Connection: close"$'\r\n\r\nNot found'
-    fi
-    ztcp -c "$cfd" 2>/dev/null
-  done
-  ztcp -c "$lfd" 2>/dev/null
+  print -r -- "fefo: graph: $outfile"
+  [[ ${FEFO_NO_OPEN:-0} == 1 ]] && return 0
+  _fefo_open_file "$outfile" || print -r -- "fefo: no opener (open/xdg-open/wslview/cmd.exe); open the file above" >&2
+  return 0
 }

@@ -362,7 +362,7 @@ t 'stale lock taken over' '[[ $sout == *"fefo: vault myapp ("* ]]'
 t 'stale lock removed after run' '[[ ! -d $WS/.fefo/.vault.lock ]]'
 
 cp "$WS/.fefo/workspace.zsh" "$tmp/ws.bak"
-sed -i 's/vault=on/vault=off/' "$WS/.fefo/workspace.zsh"
+if sed --version >/dev/null 2>&1; then sed -i 's/vault=on/vault=off/' "$WS/.fefo/workspace.zsh"; else sed -i '' 's/vault=on/vault=off/' "$WS/.fefo/workspace.zsh"; fi
 poff=$("$FEFO" vault --force 2>&1)
 t 'per-repo vault=off skips' '[[ $poff != *"fefo: vault myapp ("* ]]'
 cp "$tmp/ws.bak" "$WS/.fefo/workspace.zsh"

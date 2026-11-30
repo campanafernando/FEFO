@@ -126,9 +126,10 @@ substring; ties by kind: symbol, model, route, module, contract, note, repo,
 commit, workspace. It prints up to 20 lines `kind<TAB>label<TAB>path:line`.
 Target ~0.2 s.
 
-`fefo graph [--out FILE] [--port N] [--open]` serves `graph.json` at
-`http://127.0.0.1:<port>/` (default 7737, next free up to 7800) or writes the
-HTML with `--out`. The viewer is vanilla JS with no network: layer toggles
+`fefo graph [--out FILE]` writes the HTML with the graph inlined and opens it from `file://`: `open` on
+macOS, `xdg-open` on Linux, `wslview` or `cmd.exe start` on WSL. There is no local server and no port.
+`--out FILE` writes without opening; `FEFO_NO_OPEN=1` does the same (tests/CI).
+The HTML is also written to `$XDG_CACHE_HOME/fefo/<slug>/know-graph.html` and its path is printed. The viewer is vanilla JS with no network: layer toggles
 (business/code), kind filters (symbol, route, model, commit hidden by default),
 search that centres the hit and shows its neighbours, click panel with kind,
 layer, type, id, `path:line` and neighbours, drag to pan, wheel to zoom, fit

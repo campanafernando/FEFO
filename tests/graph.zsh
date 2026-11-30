@@ -288,14 +288,42 @@ t 'html type quote escaped' 'grep -qF -- "$EXP_BADTYPE" "$HTML"'
 t 'html highlights about edges' 'grep -qF "kind==='"'"'about'"'"'" "$HTML"'
 t 'html has no old kinds' '! grep -qE "\"(location|heading|tag|concept|file)\"" "$HTML"'
 
-# flags: missing values and failed writes
+# ---------- viewer: cache page, opener, no server ----------
+SHIMBIN=$tmp/shim
+mkdir -p "$SHIMBIN"
+for o in open xdg-open wslview cmd.exe; do
+  printf '#!/bin/sh\necho "$*" > "%s"\n' "$tmp/opened" > "$SHIMBIN/$o"
+  chmod +x "$SHIMBIN/$o"
+done
+: > "$tmp/opened"
+cd "$WS"
+FEFO_NO_OPEN=1 "$FEFO" graph >"$tmp/view.log" 2>&1; rc=$?
+t 'graph no-open rc 0' '[[ $rc == 0 ]]'
+t 'graph writes cache page' '[[ -n $(find "$XDG_CACHE_HOME/fefo" -name know-graph.html) ]]'
+t 'graph prints page path' 'grep -q "know-graph.html" "$tmp/view.log" && ! grep -q "http://" "$tmp/view.log"'
+PATH="$SHIMBIN:$PATH" "$FEFO" graph >/dev/null 2>&1; rc=$?
+for i in {1..40}; do [[ -s "$tmp/opened" ]] && break; sleep 0.05; done
+t 'graph opens the cached file' '[[ $rc == 0 ]] && grep -q "know-graph.html" "$tmp/opened"'
+t 'graph opens a file not a url' '! grep -q "http" "$tmp/opened"'
+: > "$tmp/opened"
+PATH="$SHIMBIN:$PATH" "$FEFO" graph --out "$tmp/nofollow.html" >/dev/null 2>&1
+sleep 0.2
+t 'graph --out writes without opening' '[[ -f $tmp/nofollow.html && ! -s $tmp/opened ]]'
+: > "$tmp/opened"
+FEFO_NO_OPEN=1 PATH="$SHIMBIN:$PATH" "$FEFO" graph >/dev/null 2>&1
+sleep 0.2
+t 'FEFO_NO_OPEN skips the opener' '! [[ -s $tmp/opened ]]'
+
+# flags: missing values, removed flags and failed writes
 cd "$WS"
 "$FEFO" graph --out >/dev/null 2>"$tmp/out.err"; rc=$?
 t 'graph --out without value rc 2' '[[ $rc == 2 ]]'
 t 'graph --out without value message' 'grep -qF -- "--out needs" "$tmp/out.err" && ! grep -qF "parameter not set" "$tmp/out.err"'
-"$FEFO" graph --port >/dev/null 2>"$tmp/port.err"; rc=$?
-t 'graph --port without value rc 2' '[[ $rc == 2 ]]'
-t 'graph --port without value message' 'grep -qF -- "--port needs" "$tmp/port.err" && ! grep -qF "parameter not set" "$tmp/port.err"'
+"$FEFO" graph --port 1234 >/dev/null 2>"$tmp/port.err"; rc=$?
+t 'graph --port removed rc 2' '[[ $rc == 2 ]]'
+t 'graph --port removed message' 'grep -qF -- "gone" "$tmp/port.err"'
+"$FEFO" graph --open >/dev/null 2>"$tmp/open.err"; rc=$?
+t 'graph --open removed rc 2' '[[ $rc == 2 ]]'
 : > "$tmp/notadir"
 "$FEFO" graph --out "$tmp/notadir/x.html" >/dev/null 2>&1; rc=$?
 t 'graph --out write failure rc 1' '[[ $rc == 1 ]]'

@@ -14,7 +14,7 @@ _fefo_usage() {
   print -r -- "  init [--yes] [--reconfigure] [--name N] [--repo PATH]...  create or update a workspace"
   print -r -- "  update [--yes]                                            update FEFO, then sync and refresh vaults"
   print -r -- "  doctor                                                    check tools, manifest, sync, vaults, graph"
-  print -r -- "  graph [--out FILE] [--port N] [--open]                    open or write the visual graph"
+  print -r -- "  graph [--out FILE]                                        open or write the visual graph"
   print -r -- ""
   print -r -- "agent:"
   print -r -- "  vault [--changed] [--fetch] [--force] [NAME...]           rebuild code vaults"
@@ -637,11 +637,35 @@ _fefo_cmd_doctor() {
   ws=$(_fefo_root 2>/dev/null)
   local fails=0
 
-  # zsh
-  if _fefo_version_ge "$ZSH_VERSION" "5.8"; then
-    print -r -- "✓ zsh >= 5.8 ($ZSH_VERSION)"
+  # portability (read-only; ! is a warning, never fails the run)
+  _fefo_os_name
+  local os=$REPLY
+  print -r -- "portability:"
+  if [[ $os == unknown ]]; then
+    print -r -- "  ! OS: unknown"
   else
-    print -r -- "✗ zsh >= 5.8 ($ZSH_VERSION)"; ((fails++))
+    print -r -- "  ✓ OS: $os"
+  fi
+  if _fefo_version_ge "$ZSH_VERSION" "5.8"; then
+    print -r -- "  ✓ zsh $ZSH_VERSION (>= 5.8)"
+  else
+    print -r -- "  ! zsh $ZSH_VERSION (need >= 5.8) — run: fefo update"
+  fi
+  local tools=""
+  if command date -d @0 +%s >/dev/null 2>&1 && command stat -c %s / >/dev/null 2>&1; then
+    tools="GNU (date -d, stat -c)"
+  elif command date -r 0 +%s >/dev/null 2>&1 && command stat -f %z / >/dev/null 2>&1; then
+    tools="BSD (date -v, stat -f)"
+  fi
+  if [[ -n $tools ]]; then
+    print -r -- "  ✓ tools: $tools"
+  else
+    print -r -- "  ! tools: unknown date/stat flavour"
+  fi
+  if _fefo_opener; then
+    print -r -- "  ✓ opener: $REPLY"
+  else
+    print -r -- "  ! opener: none (fefo graph --out FILE still writes the page)"
   fi
 
   # opencode

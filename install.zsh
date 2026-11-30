@@ -26,6 +26,7 @@ while (( $# > 0 )); do
     --uninstall) uninstall=1; shift ;;
     --update) update=1; shift ;;
     --from) from_dir=$2; shift 2 ;;
+    --no-deps) shift ;; # handled by install.sh; no-op once zsh is here
     *) print "fefo: unknown flag: $1" >&2; exit 2 ;;
   esac
 done
@@ -58,7 +59,7 @@ _confirm() {
     return 1
   fi
 }
-_remove_zshrc_block() {
+_remove_block() {
   local rc=$1
   [[ -f $rc ]] || return 0
   local tmp=${rc}.fefo.tmp
@@ -67,6 +68,18 @@ _remove_zshrc_block() {
     $0 ~ /^# <<< fefo <<<$/ { skip=0; next }
     !skip { print }
   ' "$rc" > "$tmp" && mv "$tmp" "$rc"
+}
+_write_block() { # rc line...
+  local rc=$1
+  shift
+  mkdir -p "${rc:h}" 2>/dev/null || true
+  touch "$rc" 2>/dev/null || true
+  _remove_block "$rc"
+  {
+    print "# >>> fefo >>>"
+    print -rl -- "$@"
+    print "# <<< fefo <<<"
+  } >> "$rc"
 }
 _bin_dir=${XDG_BIN_HOME:-$HOME/.local/bin}
 
@@ -93,13 +106,13 @@ _swap() {
 }
 
 _copy_helper() {
-  local src=$1
+  local src=$1 dst=$helper_share/${1:t}
   if [[ ! -f $src ]]; then
-    print "fefo: warning: $src missing; helpers not installed" >&2
+    print "fefo: warning: $src missing; skipped" >&2
     return 0
   fi
-  [[ $src == $helper_share/fefo.zsh ]] && return 0
-  mkdir -p "$helper_share" && cp "$src" "$helper_share/fefo.zsh"
+  [[ ${src:A} == ${dst:A} ]] && return 0
+  mkdir -p "$helper_share" && cp "$src" "$dst"
 }
 
 url=${FEFO_INSTALL_TARBALL:-https://codeload.github.com/campanafernando/FEFO/tar.gz/$ref}
@@ -130,7 +143,8 @@ if (( update )); then
     exit 1
   fi
   chmod +x "$target/bin/fefo" 2>/dev/null || true
-  [[ -f $helper_share/fefo.zsh ]] && _copy_helper "$target/share/fefo.zsh"
+  _copy_helper "$target/share/fefo.zsh"
+  _copy_helper "$target/share/fefo.sh"
   print "FEFO updated."
   "$target/bin/fefo" --version || true
   exit 0
@@ -177,19 +191,20 @@ if (( uninstall == 0 )) && ! whence -p git >/dev/null 2>&1; then
 fi
 
 if (( uninstall == 1 )); then
-  if ! _confirm "Uninstall FEFO (remove link, zshrc block, helper dir, downloaded FEFO)?"; then
+  if ! _confirm "Uninstall FEFO (remove link, shell blocks, helper dir, downloaded FEFO)?"; then
     print "cancelled"
     exit 0
   fi
   rm -f "$_bin_dir/fefo"
-  _remove_zshrc_block "$HOME/.zshrc"
+  _remove_block "$HOME/.zshrc"
+  _remove_block "${ZDOTDIR:-$HOME}/.profile"
   # Only a FEFO dir this installer downloaded is removed; a --from checkout never is.
   if [[ -f $marker ]]; then
     dl=$(<"$marker")
     [[ -n $dl && $dl != / && $dl != $HOME ]] && rm -rf "$dl"
   fi
-  # helper cache removed: copied helper, marker dir, cached shell model
-  rm -f "$helper_share/fefo.zsh"
+  # helper cache removed: copied helpers, marker dir, cached shell model
+  rm -f "$helper_share/fefo.zsh" "$helper_share/fefo.sh"
   rmdir "$helper_share" 2>/dev/null
   rm -rf "$helper_dir"
   rmdir "$data/fefo" 2>/dev/null
@@ -226,18 +241,20 @@ chmod +x "$FEFO_HOME/bin/fefo" 2>/dev/null || true
 mkdir -p "$_bin_dir"
 ln -sf "$FEFO_HOME/bin/fefo" "$_bin_dir/fefo"
 
-# copy shipped helper next to the CLI home; zshrc sources THAT copy
+# copy shipped helpers next to the CLI home; shell rc sources THAT copy
 _copy_helper "$FEFO_HOME/share/fefo.zsh"
+_copy_helper "$FEFO_HOME/share/fefo.sh"
 
-rc="$HOME/.zshrc"
-touch "$rc" 2>/dev/null || true
-_remove_zshrc_block "$rc"
-{
-  print "# >>> fefo >>>"
-  print "export PATH=\"$_bin_dir:\$PATH\""
-  print "source \"$helper_share/fefo.zsh\""
-  print "# <<< fefo <<<"
-} >> "$rc"
+# zsh users keep .zshrc; any other $SHELL gets the POSIX helper from .profile.
+if [[ ${SHELL:-} == *zsh* ]]; then
+  _write_block "$HOME/.zshrc" \
+    "export PATH=\"$_bin_dir:\$PATH\"" \
+    "source \"$helper_share/fefo.zsh\""
+elif [[ -f $helper_share/fefo.sh ]]; then
+  _write_block "${ZDOTDIR:-$HOME}/.profile" \
+    "export PATH=\"$_bin_dir:\$PATH\"" \
+    ". \"$helper_share/fefo.sh\""
+fi
 
 _run_component() {
   local cmd="$*"

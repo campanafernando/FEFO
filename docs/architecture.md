@@ -17,7 +17,7 @@ FEFO source                         generated workspace
 ├── .opencode/agents/               ├── .fefo/FEDERATION.md
 ├── .agents/skills/                 ├── opencode.json  AGENTS.md  AGENTS.local.md
 ├── install.sh install.zsh          ├── docs/vault/           notes + <slug>-vault/ + graph
-├── share/fefo.zsh                  ├── .opencode/agents/     copied default set
+├── share/fefo.zsh  share/fefo.sh   ├── .opencode/agents/     copied default set
 ├── docs/                           ├── .opencode/bin/mcp
 └── tests/                          └── ../api, ../web, ...   federated repositories
 ```
@@ -65,8 +65,8 @@ Ensured lines in `.gitignore` (added by sync and by `fefo vault`): `.env`,
 `/.fefo/FEDERATION.md`.
 
 Workspace pointer: `${XDG_CONFIG_HOME:-$HOME/.config}/fefo/workspace`, one
-absolute path line written by `fefo init`; `share/fefo.zsh` and `_fefo_root`
-read it.
+absolute path line written by `fefo init`; `share/fefo.zsh` (zsh), `share/fefo.sh` (POSIX) and
+`_fefo_root` read it.
 
 ## Manifest DSL (`.fefo/workspace.zsh`)
 
@@ -157,8 +157,10 @@ refs); `--changed` skips a repo whose `.stamp` equals the current
 
 ## Design decisions
 
-- FEFO is CLI-only, OpenCode-only, zsh on Linux/macOS. No Python, no IDE
-  adapters, no `fefo` agent/mode/plugin/slash commands.
+- FEFO is CLI-only, OpenCode-only, zsh 5.8+ on Linux/WSL/macOS. The entry point (`install.sh`) is POSIX
+  `sh` and installs zsh when missing; the shell integration has a POSIX twin (`share/fefo.sh`) for bash
+  logins. No Python, no IDE adapters, no `fefo` agent/mode/plugin/slash commands.
+- The viewer is a local `file://` page, not a server: no port, no daemon; `FEFO_NO_OPEN=1` only writes.
 - Two layers, one graph: business notes are Markdown; code is generated from a
   tracked ref; `fefo graph --query` searches both; the viewer renders
   `graph.json` locally with no CDN.

@@ -2,10 +2,14 @@
 
 Durable design decisions: context, decision, reason. Not a task tracker.
 
-## CLI-only, zsh
+## CLI-only, zsh engine, POSIX entry
 
-FEFO is one zsh CLI, no other runtimes in its own code. Linux/macOS only.
-Reason: less to maintain and install.
+FEFO is one zsh CLI, no other runtimes in its own code. The engine stays zsh 5.8+ (macOS ships it;
+Linux/WSL gets it from the installer). The entry points that run before zsh exists are POSIX `sh`:
+`install.sh` installs zsh through the distro package manager (or prints the command with `--no-deps`), and
+`share/fefo.sh` exports the workspace federation for bash logins. A bash port was rejected: it would rewrite
+~4k lines (associative arrays, glob qualifiers) for no functional gain. Reason: zero-install bootstrap on
+any Unix, without giving up the engine.
 
 ## OpenCode-first, basic Claude Code support
 

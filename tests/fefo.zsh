@@ -60,6 +60,11 @@ tfile() { # expects file .fefo/workspace.zsh in $PWD
   t "manifest: $pat" "grep -q -- '$pat' .fefo/workspace.zsh"
 }
 
+# GNU sed -i takes no argument; BSD sed -i needs an extension argument
+sedi() { if sed --version >/dev/null 2>&1; then sed -i "$@"; else sed -i '' "$@"; fi }
+# Linux ships sha256sum, macOS ships shasum
+if (( $+commands[sha256sum] )); then HASH=(sha256sum); else HASH=(shasum -a 256); fi
+
 # run init in DIR with only the libs and ask/sync/vault/pointer stubbed; prints what _fefo_ask sees
 unit_init() {
   local dir=$1; shift
@@ -175,12 +180,12 @@ tfile "^repo root .*role=orchestrator"
 tfile "^repo app .*role=web stack=next .*parent=root"
 
 # existing lines/attrs survive a rerun
-sed -i 's/^refresh 30m$/refresh 4h/; s/^free zdr$/free on/' .fefo/workspace.zsh
+sedi 's/^refresh 30m$/refresh 4h/; s/^free zdr$/free on/' .fefo/workspace.zsh
 br=$(git -C api symbolic-ref --short HEAD)
 awk -v ref="$br" 'BEGIN{done=0} $1=="repo" && $2=="api"{ if(!done){ print "repo api "$3" role=api stack=django vault=on ref=" ref " free=off"; done=1 } next } {print}' \
   .fefo/workspace.zsh > "$tmp/c1/m2" && mv "$tmp/c1/m2" .fefo/workspace.zsh
 t "init rerun keeps customs" "fefo init --yes >/dev/null 2>&1 && grep -qx 'refresh 4h' .fefo/workspace.zsh && grep -qx 'free on' .fefo/workspace.zsh && grep -q '^repo api .*ref=$br free=off' .fefo/workspace.zsh"
-sed -i 's/^refresh 4h$/refresh 30m/; s/^free on$/free zdr/' .fefo/workspace.zsh
+sedi 's/^refresh 4h$/refresh 30m/; s/^free on$/free zdr/' .fefo/workspace.zsh
 
 # vault=off default for an inactive repo
 ws2=$tmp/c3/ws; newws "$ws2"
@@ -211,12 +216,12 @@ t "init rerun --repo adds sibling" 'fefo init --yes --repo "$tmp/c12/p/sib" >/de
 
 # --reconfigure re-asks with the current values as defaults
 cd "$ws"
-sed -i 's/^browse on$/browse off/; s/^claude on$/claude off/' .fefo/workspace.zsh
+sedi 's/^browse on$/browse off/; s/^claude on$/claude off/' .fefo/workspace.zsh
 t "init reconfigure" 'fefo init --reconfigure >/dev/null 2>&1'
 tfile "^browse off$"
 tfile "^claude off$"
 t "reconfigure keeps repos" 'grep -c "^repo " .fefo/workspace.zsh | grep -qx 5'
-sed -i 's/^browse off$/browse on/; s/^claude off$/claude on/' .fefo/workspace.zsh
+sedi 's/^browse off$/browse on/; s/^claude off$/claude on/' .fefo/workspace.zsh
 fefo sync >/dev/null 2>&1
 
 # FEFO_YES in the environment counts as --yes (no prompts)
@@ -229,9 +234,9 @@ yesflag=$(FEFO_YES=0; export FEFO_YES; unit_init "$wsC" --yes)
 t "init --yes wins over env" '[[ $yesflag == *"ask:1"* ]]'
 
 # ---------- sync ----------
-find . -type f -not -path './.git/*' | sort | xargs sha256sum > "$tmp/before_sync.txt" 2>/dev/null
+find . -type f -not -path './.git/*' | sort | xargs "${HASH[@]}" > "$tmp/before_sync.txt" 2>/dev/null
 fefo sync >/dev/null 2>&1
-find . -type f -not -path './.git/*' | sort | xargs sha256sum > "$tmp/after_sync.txt" 2>/dev/null
+find . -type f -not -path './.git/*' | sort | xargs "${HASH[@]}" > "$tmp/after_sync.txt" 2>/dev/null
 t "sync idempotent" 'cmp -s "$tmp/before_sync.txt" "$tmp/after_sync.txt"'
 t "sync --check clean" 'fefo sync --check >/dev/null 2>&1'
 t "sync --check drift" 'printf x >> opencode.json; fefo sync --check > "$tmp/drift.log" 2>&1; grep -q "DRIFT opencode.json" "$tmp/drift.log"'
@@ -243,7 +248,7 @@ ws4=$tmp/c4/ws; newws "$ws4"; mkrepo "$ws4/api" docs; cd "$ws4"
 fefo init --yes >/dev/null 2>&1
 print -r -- 'codegraph on' >> .fefo/workspace.zsh
 t "codegraph statement rejected" 'fefo sync > "$tmp/cg.log" 2>&1; grep -q "codegraph.*FEFO owns the graph" "$tmp/cg.log"'
-sed -i '$d' .fefo/workspace.zsh
+sedi '$d' .fefo/workspace.zsh
 t "sync after fix" 'fefo sync >/dev/null 2>&1'
 
 # ---------- handoff ----------
@@ -282,6 +287,7 @@ printf '%s' '{"plugin":["@dietrichgebert/ponytail"]}' > "$XDG_CONFIG_HOME/openco
 unset OPENCODE_CONFIG
 t "doctor rc 0 on a healthy workspace" 'fefo doctor >"$tmp/doc.log" 2>&1'
 t "doctor tools" 'grep -q "✓ zsh" "$tmp/doc.log" && grep -q "✓ git" "$tmp/doc.log" && grep -q "✓ opencode" "$tmp/doc.log"'
+t "doctor portability section" 'grep -q "^portability:" "$tmp/doc.log" && grep -q "OS: " "$tmp/doc.log" && grep -q "✓ zsh .*>= 5.8" "$tmp/doc.log" && grep -q "tools: " "$tmp/doc.log" && grep -q "opener: " "$tmp/doc.log"'
 t "doctor ponytail from config" 'grep -q "✓ ponytail plugin" "$tmp/doc.log"'
 t "doctor manifest" 'grep -q "✓ manifest parses" "$tmp/doc.log"'
 t "doctor sync check" 'grep -q "✓ sync --check clean" "$tmp/doc.log"'
@@ -293,7 +299,7 @@ print -r -- "repo absapp $tmp/cabs/app role=service stack=docs vault=off" >> .fe
 fefo doctor > "$tmp/abs.log" 2>&1
 t "doctor absolute repo path" 'grep -Eq "^  absapp \| - \| [^@]+@[0-9a-f]{7} \| off$" "$tmp/abs.log"'
 t "doctor absolute repo path not missing" '! grep -q "absapp path missing" "$tmp/abs.log"'
-sed -i '$d' .fefo/workspace.zsh
+sedi '$d' .fefo/workspace.zsh
 fefo sync >/dev/null 2>&1
 t "doctor graph json" 'grep -q "✓ graph.json" "$tmp/doc.log"'
 t "doctor automation unknown" 'grep -q "refresh automation: unknown" "$tmp/doc.log"'
@@ -321,8 +327,8 @@ if whence -p timeout >/dev/null 2>&1 || whence -p gtimeout >/dev/null 2>&1; then
 fi
 
 t "doctor federation active" 'mkdir -p .fefo && : > .fefo/federation.json && OPENCODE_CONFIG="$PWD/.fefo/federation.json" fefo doctor > "$tmp/fed.log" 2>&1; grep -q "federation layer active" "$tmp/fed.log"'
-t "doctor honors refresh off" 'sed -i "s/^refresh 30m$/refresh off/" .fefo/workspace.zsh && fefo doctor > "$tmp/off.log" 2>&1; ! grep -q "refresh automation" "$tmp/off.log"'
-sed -i 's/^refresh off$/refresh 30m/' .fefo/workspace.zsh
+t "doctor honors refresh off" 'sedi "s/^refresh 30m$/refresh off/" .fefo/workspace.zsh && fefo doctor > "$tmp/off.log" 2>&1; ! grep -q "refresh automation" "$tmp/off.log"'
+sedi 's/^refresh off$/refresh 30m/' .fefo/workspace.zsh
 
 # drift is a warning, not a failure
 printf x >> opencode.json
@@ -388,9 +394,9 @@ if [[ ${FEFO_INTEG:-0} == 1 ]]; then
   fefo sync >/dev/null 2>&1
   t "integ doctor graph nodes" 'fefo doctor > "$tmp/doc4.log" 2>&1; grep -q "nodes: business .* code " "$tmp/doc4.log"'
   t "integ doctor vault fresh" 'grep -Eq "^  api \| - \| [^@]+@[0-9a-f]{7} \| fresh$" "$tmp/doc4.log"'
-  find . -type f -not -path './.git/*' | sort | xargs sha256sum > "$tmp/b4doc.txt" 2>/dev/null
+  find . -type f -not -path './.git/*' | sort | xargs "${HASH[@]}" > "$tmp/b4doc.txt" 2>/dev/null
   fefo doctor >/dev/null 2>&1
-  find . -type f -not -path './.git/*' | sort | xargs sha256sum > "$tmp/afdoc.txt" 2>/dev/null
+  find . -type f -not -path './.git/*' | sort | xargs "${HASH[@]}" > "$tmp/afdoc.txt" 2>/dev/null
   t "integ doctor read-only" 'cmp -s "$tmp/b4doc.txt" "$tmp/afdoc.txt"'
   t "integ doctor federation file" 'OPENCODE_CONFIG="$PWD/.fefo/federation.json" fefo doctor > "$tmp/doc5.log" 2>&1; grep -q "federation layer active" "$tmp/doc5.log"'
 fi

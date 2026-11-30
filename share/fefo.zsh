@@ -281,7 +281,7 @@ _fefo() {
   case $words[2] in
     init) _arguments '--yes' '--reconfigure' '--name' '*--repo' ;;
     update) _arguments '--yes' ;;
-    graph) _arguments '--query' '--out' '--port' '--open' ;;
+    graph) _arguments '--query' '--out' ;;
     vault) _arguments '--changed' '--fetch' '--force' '*:repo:' ;;
     handoff) _arguments '--status' '*:lane:' ;;
     sync) _arguments '--check' ;;
