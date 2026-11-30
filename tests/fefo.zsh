@@ -428,6 +428,18 @@ t "fed init leaves a stale pointer alone" '[[ $(<$XDG_CONFIG_HOME/fefo/workspace
 t "fed doctor unresolved" 'grep -qx "workspace: none (none)" "$tmp/fed/doctor-plain.log" && grep -qx "! not in a workspace" "$tmp/fed/doctor-plain.log"'
 t "fed doctor unresolved hint" 'grep -q "run fefo init in the workspace, or set FEFO_WORKSPACE=" "$tmp/fed/doctor-plain.log"'
 t "fed agent command unresolved rc 1" '( cd "$plain" && ! fefo sync >/dev/null 2>&1 )'
+
+# a repo that is its own workspace owns its registry line
+wsC=$tmp/fed/C/ws; newws "$wsC"
+cd "$wsC"; t "fed nested workspace init" 'fefo init --yes >/dev/null 2>&1'
+printf 'repo c %s role=orchestrator stack=generic\n' "$wsC" >> "$wsA/.fefo/workspace.zsh"
+cd "$wsA"; fefo sync >/dev/null 2>&1
+t "fed registry does not claim a nested workspace" '! reg_has "$wsC" "$wsA" && reg_has "$wsC" "$wsC"'
+printf '%s\n' "$(regline "$wsC" "$wsA")" >> "$reg"
+cd "$wsC"; fefo sync >/dev/null 2>&1
+t "fed nested workspace replaces a stale claim" 'reg_has "$wsC" "$wsC" && [[ $(grep -cF "$(regline "$wsC" "$wsA")" "$reg") -eq 0 ]]'
+cd "$wsA"; fefo sync >/dev/null 2>&1
+t "fed outer sync keeps the nested workspace line" 'reg_has "$wsC" "$wsC" && ! reg_has "$wsC" "$wsA"'
 t "fed env override" '[[ $( (cd "$plain" && export FEFO_WORKSPACE=$wsA; wsrc "$plain") ) == "$wsA env" ]]'
 
 zout=$( ( unset OPENCODE_CONFIG FEFO_WORKSPACE

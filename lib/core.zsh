@@ -39,9 +39,12 @@ _fefo_registry_write() {
   file=$(_fefo_workspace_registry)
   local -a paths=("$ws")
   local -A seen=()
+  # A repo that is its own workspace owns its registry line: never claim it here.
   for r in "${FEFO_REPOS[@]}"; do
     _fefo_vault_repo_dir "$ws" "$r"
-    [[ -d $REPLY ]] && paths+=("$REPLY")
+    [[ -d $REPLY ]] || continue
+    [[ ${REPLY:A} != $ws && -f ${REPLY:A}/.fefo/workspace.zsh ]] && continue
+    paths+=("$REPLY")
   done
   mkdir -p -- "${file:h}" || return 1
   local tmp
@@ -50,7 +53,8 @@ _fefo_registry_write() {
     while IFS=$'\t' read -r p w || [[ -n ${p:-} ]]; do
       if [[ -z ${w:-} ]]; then
         [[ -n $p ]] && print -r -- "$p" >> "$tmp"
-      elif [[ ${w:A} != $ws ]]; then
+      elif [[ ${w:A} != $ws && ${${(M)paths:#${p:A}}:+0} == "" ]]; then
+        # keep other workspaces' lines unless the path is one this workspace owns
         print -r -- "$p"$'\t'"$w" >> "$tmp"
       fi
     done < "$file"
