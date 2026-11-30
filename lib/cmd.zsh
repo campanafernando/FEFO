@@ -666,7 +666,7 @@ _fefo_cmd_doctor() {
   if command date -d @0 +%s >/dev/null 2>&1 && command stat -c %s / >/dev/null 2>&1; then
     tools="GNU (date -d, stat -c)"
   elif command date -r 0 +%s >/dev/null 2>&1 && command stat -f %z / >/dev/null 2>&1; then
-    tools="BSD (date -v, stat -f)"
+    tools="BSD (date -r, stat -f)"
   fi
   if [[ -n $tools ]]; then
     print -r -- "  ✓ tools: $tools"
