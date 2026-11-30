@@ -84,6 +84,7 @@ repo plat . role=orchestrator stack=generic
 
 mcp plane remote https://plane.example/mcp header="Authorization=Bearer {env:PLANE_TOKEN}" header="X-Request-Id=42" oauth=off timeout=5000
 mcp pg local env=PG_URL=postgres://u:p@h/db env=DEBUG=1 timeout=30000 -- npx -y pg
+mcp exclusive local claude=off -- npx -y exclusive
 EOF
 t "parse full manifest (comments, blanks)" 'mf "$ws/.fefo/workspace.zsh"'
 t "comment in quoted workspace" '[[ $FEFO_NAME == "My # WS" ]]'
@@ -98,6 +99,7 @@ t "mcp env header kept" '[[ ${FEFO_M_HEADERS[plane]} == *"{env:PLANE_TOKEN}"* ]]
 t "mcp oauth attr" '[[ ${FEFO_M_OAUTH[plane]} == off ]]'
 t "mcp timeout attr" '[[ ${FEFO_M_TIMEOUT[plane]} == 5000 && ${FEFO_M_TIMEOUT[pg]} == 30000 ]]'
 t "mcp local env repeat" '[[ ${FEFO_M_ENV[pg]} == $'"'"'PG_URL=postgres://u:p@h/db\nDEBUG=1'"'"' ]]'
+t "mcp claude attr" '[[ ${FEFO_M_CLAUDE[exclusive]} == off ]]'
 t "mcp local attrs not in command" '[[ ${FEFO_M_TARGET[pg]} == $'"'"'--\0npx\0-y\0pg'"'"' ]]'
 
 # --- save round-trip ------------------------------------------------------
@@ -111,7 +113,9 @@ t "round-trip parse" 'mf "$rt"'
 t "round-trip attrs" '[[ $FEFO_R_PARENT[api] == plat && $FEFO_R_REF[api] == develop && $FEFO_R_FREE[api] == zdr ]]'
 t "round-trip refresh/free" '[[ $FEFO_REFRESH == 2h && $FEFO_FREE == on ]]'
 t "round-trip mcp headers" '[[ ${FEFO_M_HEADERS[plane]} == *"{env:PLANE_TOKEN}"* && ${FEFO_M_HEADERS[plane]} == *X-Request-Id* ]]'
+t "save keeps claude attr" 'grep -q "mcp exclusive .*claude=off" "$rt"'
 t "save keeps mcp attrs" 'grep -q "mcp plane .*oauth=off" "$rt" && grep -q "timeout=5000" "$rt" && grep -q "env=PG_URL=postgres://u:p@h/db" "$rt" && grep -q "timeout=30000" "$rt"'
+t "round-trip claude attr" '[[ ${FEFO_M_CLAUDE[exclusive]} == off ]]'
 t "round-trip mcp attrs" '[[ ${FEFO_M_OAUTH[plane]} == off && ${FEFO_M_TIMEOUT[plane]} == 5000 && ${FEFO_M_TIMEOUT[pg]} == 30000 && ${FEFO_M_ENV[pg]} == *DEBUG=1* ]]'
 t "round-trip mcp local cmd" '[[ ${FEFO_M_TARGET[pg]} == $'"'"'--\0npx\0-y\0pg'"'"' ]]'
 rt2=$tmp/rt2.zsh

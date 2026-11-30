@@ -19,7 +19,7 @@ typeset -ga FEFO_PLUGINS=()
 typeset -ga FEFO_REPOS=()
 typeset -gA FEFO_R_PATH FEFO_R_ROLE FEFO_R_STACK FEFO_R_VAULT FEFO_R_TEST FEFO_R_LINT FEFO_R_BUILD FEFO_R_RUN FEFO_R_PARENT FEFO_R_REF FEFO_R_FREE
 typeset -ga FEFO_MCPS=()
-typeset -gA FEFO_M_TYPE FEFO_M_TARGET FEFO_M_HEADERS FEFO_M_ENV FEFO_M_OAUTH FEFO_M_TIMEOUT
+typeset -gA FEFO_M_TYPE FEFO_M_TARGET FEFO_M_HEADERS FEFO_M_ENV FEFO_M_OAUTH FEFO_M_TIMEOUT FEFO_M_CLAUDE
 
 _fefo_manifest_reset() {
   emulate -L zsh
@@ -188,6 +188,7 @@ _fefo_manifest_parse() {
         FEFO_M_ENV[$mname]=""
         FEFO_M_OAUTH[$mname]=""
         FEFO_M_TIMEOUT[$mname]=""
+        FEFO_M_CLAUDE[$mname]=""
         local w val
         if [[ $mtype == remote ]]; then
           FEFO_M_TARGET[$mname]=${words[4]:-}
@@ -214,6 +215,11 @@ _fefo_manifest_parse() {
                 [[ $val == <-> ]] || { _fefo_die "$file:$lineno: bad mcp timeout '$val' (digits only)"; return 1; }
                 FEFO_M_TIMEOUT[$mname]=$val
                 ;;
+              claude=*)
+                val=${w#claude=}
+                [[ $val == (on|off) ]] || { _fefo_die "$file:$lineno: bad mcp claude '$val' (on|off)"; return 1; }
+                FEFO_M_CLAUDE[$mname]=$val
+                ;;
             esac
           done
           FEFO_M_HEADERS[$mname]=$headers
@@ -233,6 +239,11 @@ _fefo_manifest_parse() {
                 val=${w#timeout=}
                 [[ $val == <-> ]] || { _fefo_die "$file:$lineno: bad mcp timeout '$val' (digits only)"; return 1; }
                 FEFO_M_TIMEOUT[$mname]=$val
+                ;;
+              claude=*)
+                val=${w#claude=}
+                [[ $val == (on|off) ]] || { _fefo_die "$file:$lineno: bad mcp claude '$val' (on|off)"; return 1; }
+                FEFO_M_CLAUDE[$mname]=$val
                 ;;
               *)
                 if (( first )); then joined=$w; first=0; else joined+=$'\0'$w; fi
@@ -327,6 +338,7 @@ _fefo_manifest_save() {
         done
         [[ -n ${FEFO_M_OAUTH[$m]:-} ]] && line+=" oauth=${FEFO_M_OAUTH[$m]}"
         [[ -n ${FEFO_M_TIMEOUT[$m]:-} ]] && line+=" timeout=${FEFO_M_TIMEOUT[$m]}"
+        [[ -n ${FEFO_M_CLAUDE[$m]:-} ]] && line+=" claude=${FEFO_M_CLAUDE[$m]}"
         print -r -- "$line"
       else
         local -a parts
@@ -342,6 +354,7 @@ _fefo_manifest_save() {
           line+=" env=${(q-)e}"
         done
         [[ -n ${FEFO_M_TIMEOUT[$m]:-} ]] && line+=" timeout=${FEFO_M_TIMEOUT[$m]}"
+        [[ -n ${FEFO_M_CLAUDE[$m]:-} ]] && line+=" claude=${FEFO_M_CLAUDE[$m]}"
         print -r -- "$line"
       fi
     done

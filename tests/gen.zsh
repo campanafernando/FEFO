@@ -134,7 +134,7 @@ t "gitignore appends after missing newline" 'grep -Fxq "/docs/vault/graph.tsv" .
 
 # --- AGENTS.md -------------------------------------------------------------
 rm -rf "$ws"; mkws "$ws"; cd "$ws"; fefo sync >/dev/null 2>&1
-t "AGENTS.md <= 81 + repos + slack" 'nrepos=$(( $(grep -c "^| " AGENTS.md) - 2 )); (( $(wc -l < AGENTS.md) <= 81 + nrepos + 9 ))'
+t "AGENTS.md <= 83 + repos + slack" 'nrepos=$(( $(grep -c "^| " AGENTS.md) - 2 )); (( $(wc -l < AGENTS.md) <= 83 + nrepos + 9 ))'
 t "AGENTS repo table header" 'grep -Fxq "| Repo | Parent | Path | Role | Stack | Ref | Commands |" AGENTS.md'
 t "AGENTS repo row api" 'grep -Fxq "| api | — | ../api | backend | django | auto | test: make test |" AGENTS.md'
 t "AGENTS marks vault off" 'grep -q "^| web | — | ../web | frontend · vault off | next | auto | — |$" AGENTS.md'
@@ -144,7 +144,8 @@ t "AGENTS has knowledge first" 'grep -qx "## Knowledge base first" AGENTS.md'
 t "AGENTS has refresh automation" 'grep -qx "## Refresh automation" AGENTS.md'
 t "AGENTS refresh name" 'grep -q "fefo-refresh" AGENTS.md'
 t "AGENTS refresh period 30m" 'grep -q "trigger every 30m" AGENTS.md'
-t "AGENTS refresh abs fefo path" 'grep -Fq "\"$FEFO_ROOT/bin/fefo\" vault --fetch --changed" AGENTS.md'
+t "AGENTS refresh uses bare fefo" 'grep -Fq "`fefo vault --fetch --changed`" AGENTS.md'
+t "AGENTS refresh has no machine path" '! grep -Eq "/home/|/Users/|$FEFO_ROOT" AGENTS.md'
 t "AGENTS cheap policy zdr" 'grep -q "Mode \*\*cheap\*\*" AGENTS.md && grep -q "zero data retention" AGENTS.md'
 t "AGENTS ladder fallback" 'grep -q "then \`opencode-go/deepseek-v4.1-flash\`" AGENTS.md'
 t "AGENTS no codegraph" '! grep -qi codegraph AGENTS.md'
@@ -227,13 +228,15 @@ mcp pg3 local env=DEBUG=1 env=TOKEN={env:MCP_TOKEN} timeout=30000 -- npx -y pg3
 mcp plane remote https://plane.example/mcp oauth=off timeout=5000
 mcp filesrv remote https://x.example/mcp header="Authorization=Bearer {file:/run/secrets/t}"
 mcp envsrv remote https://y.example/mcp header="Authorization=Bearer {env:TOKEN}"
+mcp hidden local claude=off -- npx -y hidden
+mcp codegraph local -- npx -y codegraph
 EOF
 cd "$ws"
 out=$(fefo sync 2>&1 >/dev/null); rc=$?
 t "mcp sync runs" '(( rc == 0 ))'
 t "opencode.json no bare key= line" '! grep -Eq "^[a-z]+=" opencode.json'
 t "opencode.json valid" 'json_ok opencode.json'
-t "opencode three local servers" '[[ $(grep -cF "\"type\": \"local\"" opencode.json) == 3 ]]'
+t "opencode local servers" '[[ $(grep -cF "\"type\": \"local\"" opencode.json) == 4 ]]'
 t "opencode local env" 'grep -Fq "\"environment\":{\"PG_URL\":\"postgres://u:p@h/db\"}" opencode.json'
 t "opencode local timeout" 'grep -Fq "\"timeout\":30000" opencode.json'
 t "opencode remote oauth false" 'grep -Fq "\"oauth\":false" opencode.json'
@@ -243,6 +246,10 @@ t "mcp.json no bare key= line" '! grep -Eq "^[a-z]+=" .mcp.json'
 t "mcp.json valid" 'json_ok .mcp.json'
 t "mcp.json three local servers" '[[ $(grep -cF "\"type\": \"stdio\"" .mcp.json) == 3 ]]'
 t "mcp.json skips file server" '! grep -q "filesrv" .mcp.json'
+t "mcp.json has no browse" '! grep -q "browse" .mcp.json'
+t "mcp.json has no codegraph" '! grep -q "codegraph" .mcp.json'
+t "mcp.json honors claude=off" '! grep -q "hidden" .mcp.json'
+t "claude skill is a symlink" '[[ -L .claude/skills/vault-search && $(readlink .claude/skills/vault-search) == ../../.agents/skills/vault-search ]]'
 t "mcp.json warns once for file server" '[[ $(print -r -- "$out" | grep -c "^fefo: warning: mcp filesrv uses {file:...}; Claude Code does not expand it, skipped in .mcp.json$") == 1 ]]'
 t "mcp.json env header rewritten" 'grep -Fq "Bearer \${TOKEN}" .mcp.json'
 t "mcp.json no {file:}" '! grep -q "{file:" .mcp.json'
@@ -255,7 +262,7 @@ t "mcp sync idempotent" 'snap "$ws" | cmp -s - "$tmp/snap_mcp"'
 t "mcp sync --check clean" 'fefo sync --check >/dev/null 2>&1'
 
 # --- no CodeGraph remnants in generated files ------------------------------
-t "generated files no codegraph" '! grep -rqi codegraph . --exclude-dir=.git'
+t "generated files no codegraph" '! grep -rqi codegraph . --exclude-dir=.git --exclude=workspace.zsh'
 
 print "PASS=$PASS FAIL=$FAIL"
 [[ $FAIL -eq 0 ]]

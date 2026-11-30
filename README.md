@@ -157,8 +157,8 @@ stopped subagents by session id.
 
 `fefo init` and `fefo sync` copy missing default agents into
 `.opencode/agents/` (23 subagents, `mode: subagent`, no model pin) and the
-`vault-search` skill into `.agents/skills/` (and `.claude/skills/` with Claude
-on). FEFO generates no AI-scoped agents.
+`vault-search` skill into `.agents/skills/` (and, with Claude on, a relative
+symlink from `.claude/skills/`). FEFO generates no AI-scoped agents.
 
 ## Using Claude
 
@@ -167,9 +167,10 @@ login`, pick "Claude Agent"; it reuses your Claude Code login, so a Claude
 subscription works inside OpenCode with no OpenCode plan. The OpenCode Go plan
 is recommended for cheap workers and higher free-model limits.
 
-With `claude on` (default) FEFO also writes `CLAUDE.md`, `.mcp.json` and
-`.claude/skills/`. Basic support: no OpenCode model pinning; subagents run on
-Claude models.
+With `claude on` (default) FEFO also writes `CLAUDE.md` (imports `AGENTS.md` and `AGENTS.local.md`),
+`.mcp.json` and `.claude/skills/`. Claude is the secondary harness: `.mcp.json` carries only the portable
+servers declared in the manifest — no `browse`, no CodeGraph, nothing with a `{file:PATH}` header, and
+nothing marked `claude=off`. Basic support: no OpenCode model pinning; subagents run on Claude models.
 
 ## More
 

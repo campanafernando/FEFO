@@ -84,6 +84,8 @@ _fefo_gen_opencode() {
   fi
   local m mtype mtarget
   for m in "${FEFO_MCPS[@]}"; do
+    # CodeGraph is retired: a leftover manifest line is ignored in every generated config.
+    [[ $m == codegraph ]] && continue
     mtype=${FEFO_M_TYPE[$m]}
     mtarget=${FEFO_M_TARGET[$m]}
     local extra=''
@@ -199,19 +201,12 @@ _fefo_gen_agents() {
   local refresh=${FEFO_REFRESH:-30m}
   local -a refresh_block=()
   if [[ $refresh == <->[mh] ]]; then
-    local fefo_bin
-    if [[ -x ${FEFO_HOME:-}/bin/fefo ]]; then
-      fefo_bin=${FEFO_HOME}/bin/fefo
-    elif [[ -n $(whence -p fefo 2>/dev/null) ]]; then
-      fefo_bin=$(whence -p fefo)
-    else
-      fefo_bin=fefo
-    fi
     refresh_block=(
       '## Refresh automation'
       '- Once per workspace, list automations. If none is named `fefo-refresh`, create it with the'
       "  automation tool: name \`fefo-refresh\`, trigger every $refresh, action shell"
-      "  \`\"$fefo_bin\" vault --fetch --changed\`, run it from this workspace directory."
+      '  `fefo vault --fetch --changed`, run from this workspace dir; if PATH misses `fefo`, use'
+      '  the path from `command -v fefo` (keeps this file machine-independent).'
       '- Ask the user to approve it once, then never duplicate it. Manage it in OpenCode Desktop →'
       '  Automations.'
       ''
@@ -507,13 +502,15 @@ _fefo_gen_mcp_json() {
   local template_checkout=0
   [[ -f "$ws/.fefo/template" ]] && template_checkout=1
 
-  # build server list in same order as opencode
+  # Claude is the secondary harness: only portable servers, never OpenCode-only ones.
+  # browse is the built-in OpenCode browser MCP; codegraph is retired. Per-server opt-out: claude=off.
   local -a srv=()
-  if (( ${FEFO_BROWSE:-0} )); then
-    srv+=('browse')
-  fi
   local m
   for m in "${FEFO_MCPS[@]}"; do
+    case $m in
+      codegraph) continue ;;
+    esac
+    [[ ${FEFO_M_CLAUDE[$m]:-} == off ]] && continue
     # Claude Code cannot expand {file:...}; a skipped server must not break the file.
     if [[ ${FEFO_M_HEADERS[$m]:-} == *'{file:'* ]]; then
       [[ ${FEFO_CHECK:-0} == 1 ]] || _fefo_warn "mcp $m uses {file:...}; Claude Code does not expand it, skipped in .mcp.json"
@@ -589,11 +586,32 @@ _fefo_gen_mcp_json() {
   print -r -- '}'
 }
 
+# Claude Code sees .claude/skills/<name>; keep it a relative symlink to the real skill so the
+# project's own adapter (which links the same way) does not report a conflict over a copied file.
+_fefo_link_claude_skill() {
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
+  local skill=$1
+  local rel=".claude/skills/$skill"
+  local dst="$FEFO_WS/$rel"
+  local tgt="../../.agents/skills/$skill"
+  if [[ -L $dst && $(readlink "$dst") == $tgt ]]; then return 0; fi
+  if [[ ${FEFO_CHECK:-0} == 1 ]]; then
+    print -r -- "DRIFT $rel"; typeset -g FEFO_DRIFT=1; return 0
+  fi
+  rm -rf "$dst"
+  mkdir -p "${dst:h}"
+  if ! ln -s "$tgt" "$dst" 2>/dev/null; then
+    # Filesystem without symlinks: fall back to the copy the skill needs to load.
+    mkdir -p "$dst"
+    [[ -f ${FEFO_HOME:-}/.agents/skills/$skill/SKILL.md ]] && cp -f "${FEFO_HOME}/.agents/skills/$skill/SKILL.md" "$dst/SKILL.md"
+  fi
+}
+
 _fefo_copy_claude_skills() {
   emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local skill
   for skill in vault-search; do
-    _fefo_copy_skill .claude "$skill"
+    _fefo_link_claude_skill "$skill"
   done
 }
 

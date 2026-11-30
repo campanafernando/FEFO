@@ -113,9 +113,15 @@ An MCP header whose name matches `auth|token|key|secret|cookie|pass` must use
 gitignored file. OpenCode expands both at load time.
 
 MCP attrs: `env=K=V` (repeatable, local servers → `environment`), `oauth=on|off` (remote; only `off` is
-written, as `"oauth": false`) and `timeout=<ms>` (both; per-server timeout). `.mcp.json` for Claude Code
-cannot expand `{file:PATH}` and has no per-server timeout: servers with a file reference are skipped there
-with a warning, and `env=` becomes Claude's `env`.
+written, as `"oauth": false`), `timeout=<ms>` (both; per-server timeout) and `claude=on|off` (whether the
+server goes to `.mcp.json` at all, default on).
+
+Claude Code is the secondary harness and gets only what it can run: `.mcp.json` carries the manifest
+servers that are portable. It never includes `browse` (OpenCode's browser MCP), never `codegraph` (retired;
+a leftover manifest line is ignored in every generated config), nothing with a `{file:PATH}` header (Claude
+cannot expand it; one warning per sync) and nothing marked `claude=off`. `env=` becomes Claude's `env`, with
+`{env:VAR}` rewritten to `${VAR}`. `.claude/skills/<name>` is a relative symlink to
+`../../.agents/skills/<name>`, so a project adapter that links the same way sees no conflict.
 
 ## Workspace resolution
 
