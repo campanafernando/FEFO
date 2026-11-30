@@ -197,7 +197,7 @@ if (( uninstall == 1 )); then
   fi
   rm -f "$_bin_dir/fefo"
   _remove_block "$HOME/.zshrc"
-  _remove_block "${ZDOTDIR:-$HOME}/.profile"
+  _remove_block "$HOME/.profile"
   # Only a FEFO dir this installer downloaded is removed; a --from checkout never is.
   if [[ -f $marker ]]; then
     dl=$(<"$marker")
@@ -251,7 +251,7 @@ if [[ ${SHELL:-} == *zsh* ]]; then
     "export PATH=\"$_bin_dir:\$PATH\"" \
     "source \"$helper_share/fefo.zsh\""
 elif [[ -f $helper_share/fefo.sh ]]; then
-  _write_block "${ZDOTDIR:-$HOME}/.profile" \
+  _write_block "$HOME/.profile" \
     "export PATH=\"$_bin_dir:\$PATH\"" \
     ". \"$helper_share/fefo.sh\""
 fi

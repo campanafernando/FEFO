@@ -192,7 +192,7 @@ _fefo_manifest_parse() {
               local hv=${w#header=}
               local hk=${hv%%=*}
               if [[ ${hk:l} == *auth* || ${hk:l} == *token* || ${hk:l} == *key* || ${hk:l} == *secret* || ${hk:l} == *cookie* || ${hk:l} == *pass* ]]; then
-                [[ $hv == *'{env:'* ]] || { _fefo_die "$file:$lineno: mcp header '$hk' looks secret; use {env:VAR}; secrets live in .env.mcp"; return 1; }
+                [[ $hv == *'{env:'* || $hv == *'{file:'* ]] || { _fefo_die "$file:$lineno: mcp header '$hk' looks secret; use {env:VAR} or {file:PATH}"; return 1; }
               fi
               if [[ -z $headers ]]; then headers=$hv; else headers+=$'\n'$hv; fi
             fi

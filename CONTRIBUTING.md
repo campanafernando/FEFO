@@ -18,6 +18,9 @@ OpenCode are the only external tools it calls.
    export FEFO_SKIP_UPDATE_CHECK=1
    for t in manifest gen vault graph install fefo; do zsh tests/$t.zsh; done
 sh tests/portability.sh
+# containers: ubuntu (all suites, non-root) and alpine (busybox tools)
+sh tests/matrix.sh ubuntu
+sh tests/matrix.sh alpine
    ```
 4. Run the CLI against a temporary workspace (HOME and XDG isolated):
    ```sh

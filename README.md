@@ -12,8 +12,10 @@ plugin, mode, or slash command.
 ## Requirements
 
 - zsh 5.8+ and git on Linux, WSL or macOS; OpenCode minimum 2.4.3 (Desktop 2.4.3 has the Automations view)
-- The installer adds zsh through the distro package manager when it is missing (`--no-deps` only prints
-  the command)
+- The installer ensures zsh 5.8+ (installs it when missing, upgrades it when older) through the distro
+  package manager; it never elevates privileges silently: on a TTY it asks, in a pipe it prints the
+  command and exits (`--install-deps` allows the automated install, `--no-deps` never installs,
+  `--upgrade-zsh` forces the newest available)
 - Recommended, detected by `fefo doctor`: `browse` (browser MCP), ponytail plugin, caveman skill.
 
 ## Install
@@ -28,9 +30,12 @@ Installs the `fefo` CLI (link in `~/.local/bin`), the shell helpers
 (`~/.local/share/fefo/share/`: `fefo.zsh` for zsh, with cmg/bng/doit, and `fefo.sh`, POSIX, which exports
 `FEFO_WORKSPACE`/`OPENCODE_CONFIG`), and opt-in OpenCode components (browse, ponytail, caveman). The
 zsh block goes to `~/.zshrc`; a login shell that is not zsh gets a block in `~/.profile` sourcing `fefo.sh`. Flags: `--dir`, `--ref`,
-`--yes`, `--with-all`, `--uninstall`, `--update`, `--from`; env:
+`--yes`, `--with-all`, `--uninstall`, `--update`, `--from`, `--install-deps`, `--no-deps`, `--upgrade-zsh`; env:
 `FEFO_INSTALL_TARBALL`, `FEFO_INSTALL_DRY`, `FEFO_REF`, `FEFO_DIR`.
 `--update` replaces the install in place and keeps `~/.config/fefo`; uninstall: the same one-liner with `sh -s -- --uninstall`.
+
+On a machine without zsh the pipe stops and prints the exact package-manager command (no silent sudo);
+run it and repeat, or add `--install-deps` to let the installer run it.
 
 ## Quick start
 

@@ -94,6 +94,7 @@ done
 
 scan=(${(f)"$(git -C "$FEFO_ROOT" ls-files --cached --others --exclude-standard)"})
 scan=(${scan:#(tests/*|./tests/*)})
+scan=(${scan:#(docs/assets/*)})  # binary/graphics: no shell text to scan
 # command-position calls only; comments and prose never match
 bad=$(cd "$FEFO_ROOT" && grep -n -E '(^|[;&|()]|\$\(|(then|do|else)[[:space:]])[[:space:]]*(python3|jq|node)([[:space:]]|$)' -- "${scan[@]}" 2>/dev/null \
   | grep -v -E '^[^:]+:[0-9]+:[[:space:]]*#' || true)

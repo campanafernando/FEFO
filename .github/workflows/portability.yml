@@ -1,0 +1,94 @@
+name: portability
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu:
+    name: ubuntu
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: install zsh
+        run: sudo apt-get update -qq && sudo apt-get install -y zsh
+      - name: parse
+        run: |
+          for f in install.sh share/fefo.sh; do sh -n "$f"; done
+      - name: suites
+        run: |
+          sh tests/portability.sh
+          zsh tests/manifest.zsh
+          zsh tests/graph.zsh
+          zsh tests/fefo.zsh
+      - name: install
+        run: zsh tests/install.zsh
+
+  macos:
+    name: macos
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      # install.zsh is Linux-shaped: it asserts apt-get package-manager paths
+      # (the file:// tarball itself is covered by the ubuntu job). Set to 0
+      # locally to run it anyway.
+      FEFO_MATRIX_SKIP_INSTALL: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: parse
+        run: |
+          for f in install.sh share/fefo.sh; do sh -n "$f"; done
+      - name: suites
+        run: |
+          sh tests/portability.sh
+          zsh tests/manifest.zsh
+          zsh tests/graph.zsh
+          zsh tests/fefo.zsh
+          if [ "$FEFO_MATRIX_SKIP_INSTALL" = 1 ]; then
+            echo "SKIP tests/install.zsh (FEFO_MATRIX_SKIP_INSTALL=1)"
+          else
+            zsh tests/install.zsh
+          fi
+
+  alpine:
+    name: alpine
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: alpine:3.20
+    env:
+      # Alpine's /etc/zsh/zshenv sets ZDOTDIR when $HOME has no zsh dotfiles,
+      # and install.zsh writes .profile under ${ZDOTDIR:-$HOME}; the suite
+      # expects $HOME/.profile. Covered by the ubuntu job.
+      FEFO_MATRIX_SKIP_INSTALL: "1"
+    steps:
+      # grep/coreutils are GNU on purpose: the suite's tool-markup scan needs
+      # grep -I and its doctor probe needs timeout to kill the whole
+      # pipeline. The pure-busybox variant with its documented skips is
+      # tests/matrix.sh alpine.
+      - name: deps
+        run: apk add --no-cache zsh git bash curl grep coreutils
+      # actions/checkout is a Node action and Alpine has no glibc, so clone.
+      - name: checkout
+        run: |
+          git init -q
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git fetch -q --depth 1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - name: parse
+        run: |
+          for f in install.sh share/fefo.sh; do sh -n "$f"; done
+      - name: suites
+        run: |
+          sh tests/portability.sh
+          zsh tests/manifest.zsh
+          zsh tests/graph.zsh
+          zsh tests/fefo.zsh
+          if [ "$FEFO_MATRIX_SKIP_INSTALL" = 1 ]; then
+            echo "SKIP tests/install.zsh (FEFO_MATRIX_SKIP_INSTALL=1)"
+          else
+            zsh tests/install.zsh
+          fi

@@ -614,7 +614,18 @@ _fefo_doctor_automation() {
   elif whence -p gtimeout >/dev/null 2>&1; then
     lim=(gtimeout 5)
   fi
-  if body=$("${lim[@]}" opencode api experimental.automation.list --param "directory=$ws" 2>/dev/null) && [[ -n $body ]]; then
+  # Output goes to a file, not a pipe: BusyBox timeout kills only the direct child, and an
+  # orphaned grandchild would otherwise hold the pipe open past the limit.
+  local outf
+  outf=$(mktemp "${TMPDIR:-/tmp}/fefo-doctor.XXXXXX") || outf=
+  if [[ -n $outf ]]; then
+    "${lim[@]}" opencode api experimental.automation.list --param "directory=$ws" >"$outf" 2>/dev/null
+    body=$(<"$outf")
+    rm -f "$outf"
+  else
+    body=
+  fi
+  if [[ -n $body ]]; then
     st=$(print -r -- "$body" | tr -d '\n' | sed 's/},{/}\n{/g' \
       | grep -F 'fefo-refresh' | grep -o '"status"[[:space:]]*:[[:space:]]*"[^"]*"' \
       | head -n 1 | sed 's/.*"status"[[:space:]]*:[[:space:]]*"//; s/"$//')

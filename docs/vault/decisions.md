@@ -11,6 +11,11 @@ Linux/WSL gets it from the installer). The entry points that run before zsh exis
 ~4k lines (associative arrays, glob qualifiers) for no functional gain. Reason: zero-install bootstrap on
 any Unix, without giving up the engine.
 
+zsh policy: minimum 5.8. The installer installs zsh when missing, upgrades when older, and
+`--upgrade-zsh` forces the newest the distro offers. It never elevates privileges silently: a TTY asks,
+a pipe prints the command and exits; `--install-deps` unlocks the automated install for CI. NixOS,
+FreeBSD and Termux are outside the package-manager table and get their exact command printed.
+
 ## OpenCode-first, basic Claude Code support
 
 OpenCode is the primary harness (model pinning, subagent policy). With

@@ -37,11 +37,12 @@
 - Installer: one-liner tarball install keeps `~/.config/fefo`; `--update`
   swaps `FEFO_HOME` in place; no model or agent setup prompts; components
   browse, ponytail, caveman stay opt-in.
-- Portability: `install.sh` installs zsh through the distro package manager when it is missing (apt, dnf,
-  yum, pacman, zypper, apk, brew), or prints the exact command with `--no-deps`; a non-zsh login shell
-  gets a `~/.profile` block sourcing the POSIX `share/fefo.sh`; `fefo doctor` reports OS (Darwin/Linux/WSL),
-  zsh version, BSD/GNU tool differences and the opener; tests are BSD-safe and `tests/portability.sh`
-  guards the entry points.
+- zsh policy: minimum 5.8; install when missing, upgrade when older, `--upgrade-zsh` for the newest the
+  distro offers. The installer never elevates privileges silently: a TTY asks (default no), a pipe prints
+  the command and exits, `--install-deps` allows the automated install. NixOS, FreeBSD and Termux get
+  their exact command printed.
+- `tests/matrix.sh` runs the suites in Ubuntu 24.04 and Alpine 3.20 containers (non-root, busybox tools on
+  purpose) and `.github/workflows/portability.yml` covers ubuntu, macOS and alpine.
 - Manifest DSL: `refresh`, `free`, repo attrs `parent= ref= free=`, blank
   lines and `#` comments; MCP headers that look secret must use `{env:VAR}`.
 - Performance: `fefo vault` cold 1.5–11 s on repos of 425–1,160 tracked

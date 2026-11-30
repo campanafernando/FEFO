@@ -41,6 +41,35 @@ fake_pm() { # dir pm ok log
   fi
   chmod +x $d/$pm
 }
+fake_zsh() { # dir version: old zsh for --version, real zsh for the install
+  local d=$1
+  print -rl -- '#!/bin/sh' "case \$1 in --version|-version) echo 'zsh $2 (fake)'; exit 0;; esac" "exec '$ZSH_REAL' \"\$@\"" > $d/zsh
+  chmod +x $d/zsh
+}
+fake_sudo() { # dir log: record then run the command
+  print -rl -- '#!/bin/sh' "echo \"sudo \$*\" >> '$2'" 'exec "$@"' > $1/sudo
+  chmod +x $1/sudo
+}
+fake_uname() { # dir system
+  rm -f $1/uname
+  print -rl -- '#!/bin/sh' "echo '$2'" > $1/uname
+  chmod +x $1/uname
+}
+fake_pm_stuck() { # dir pm log: succeeds, never upgrades zsh
+  print -rl -- '#!/bin/sh' "echo \"$2 \$*\" >> '$3'" 'exit 0' > $1/$2
+  chmod +x $1/$2
+}
+fake_exe() { # dir name
+  rm -f $1/$2
+  print -rl -- '#!/bin/sh' 'exit 0' > $1/$2
+  chmod +x $1/$2
+}
+tty_wrap() { # path bin args...: run install.sh with a pty-friendly wrapper
+  local w=$1 bin=$2
+  shift 2
+  print -rl -- '#!/bin/sh' "PATH='$bin' exec /bin/sh '$FEFO_ROOT/install.sh' ${(j: :)${(q)@}}" > $w
+  chmod +x $w
+}
 mkpkg() { # dir version marker
   local p=$1
   mkdir -p $p/FEFO/bin $p/FEFO/lib $p/FEFO/share
@@ -107,7 +136,7 @@ t "piped no zsh --no-deps: rc 1 + command" '(( $rc == 1 )) && [[ $out == *"apt-g
 # 2c. zsh bootstrap: fake package manager installs zsh, then the normal install runs
 env_for z
 nzbin $tmp/z/bin; fake_pm $tmp/z/bin apt-get 1 $tmp/z/pm.log
-out=$(PATH=$tmp/z/bin SHELL=/bin/bash /bin/sh $FEFO_ROOT/install.sh --from $FEFO_ROOT ${=IN} 2>&1); rc=$?
+out=$(PATH=$tmp/z/bin SHELL=/bin/bash /bin/sh $FEFO_ROOT/install.sh --install-deps --from $FEFO_ROOT ${=IN} 2>&1); rc=$?
 t "no zsh: fake apt-get ran" 'grep -q "apt-get install -y zsh" $tmp/z/pm.log'
 t "no zsh: install completes" '(( $rc == 0 )) && [[ -L $HOME/.local/bin/fefo && -f $H/fefo.sh ]]'
 t "no zsh: bash .profile block" 'grep -q "^# >>> fefo >>>" $HOME/.profile && grep -q "fefo.sh" $HOME/.profile'
@@ -116,9 +145,176 @@ t "no zsh: no .zshrc block" '[[ ! -e $HOME/.zshrc ]]'
 # 2d. zsh bootstrap: install failure is loud and leaves nothing
 env_for y
 nzbin $tmp/y/bin; fake_pm $tmp/y/bin apt-get 0 $tmp/y/pm.log
-out=$(PATH=$tmp/y/bin /bin/sh $FEFO_ROOT/install.sh --dir $tmp/y/fefo 2>&1); rc=$?
+out=$(PATH=$tmp/y/bin /bin/sh $FEFO_ROOT/install.sh --install-deps --dir $tmp/y/fefo 2>&1); rc=$?
 t "no zsh: install failure rc 1" '(( $rc == 1 )) && [[ $out == *"zsh install failed"* ]]'
 t "no zsh: install failure leaves nothing" '[[ ! -e $HOME/.local/bin/fefo && ! -e $XDG_DATA_HOME/fefo && ! -e $tmp/y/fefo ]]'
+
+# 2e. zsh version gate: 5.7 upgrades through the manager, 5.9 stays untouched
+env_for v1
+nzbin $tmp/v1/bin; fake_zsh $tmp/v1/bin 5.7
+fake_pm $tmp/v1/bin apt-get 1 $tmp/v1/pm.log
+fake_sudo $tmp/v1/bin $tmp/v1/sudo.log
+out=$(PATH=$tmp/v1/bin /bin/sh $FEFO_ROOT/install.sh --install-deps --uninstall --yes 2>&1); rc=$?
+t "old zsh 5.7: sudo apt --only-upgrade" '(( $rc == 0 )) && grep -qx "sudo apt-get install -y --only-upgrade zsh" $tmp/v1/sudo.log && grep -qx "apt-get install -y --only-upgrade zsh" $tmp/v1/pm.log'
+t "old zsh 5.7: no plain install command" '! grep -qx "apt-get install -y zsh" $tmp/v1/pm.log'
+
+env_for v2
+nzbin $tmp/v2/bin; fake_zsh $tmp/v2/bin 5.7
+fake_pm $tmp/v2/bin apt-get 1 $tmp/v2/pm.log
+out=$(PATH=$tmp/v2/bin /bin/sh $FEFO_ROOT/install.sh --install-deps --uninstall --yes 2>&1); rc2=$?
+t "old zsh 5.7: no sudo, direct apt" '(( $rc2 == 0 )) && grep -qx "apt-get install -y --only-upgrade zsh" $tmp/v2/pm.log'
+
+env_for v3
+nzbin $tmp/v3/bin; fake_zsh $tmp/v3/bin 5.9
+fake_pm $tmp/v3/bin apt-get 1 $tmp/v3/pm.log
+fake_sudo $tmp/v3/bin $tmp/v3/sudo.log
+out=$(PATH=$tmp/v3/bin /bin/sh $FEFO_ROOT/install.sh --install-deps --uninstall --yes 2>&1); rc3=$?
+t "new zsh 5.9: no manager call" '(( $rc3 == 0 )) && [[ ! -e $tmp/v3/pm.log && ! -e $tmp/v3/sudo.log ]]'
+out=$(PATH=$tmp/v3/bin /bin/sh $FEFO_ROOT/install.sh --install-deps --upgrade-zsh --uninstall --yes 2>&1); rc3b=$?
+t "new zsh 5.9 --upgrade-zsh: forces apt upgrade" '(( $rc3b == 0 )) && grep -qx "sudo apt-get install -y --only-upgrade zsh" $tmp/v3/sudo.log'
+t "new zsh 5.9 --upgrade-zsh: flag not passed on" '[[ $out != *"unknown flag"* ]]'
+
+env_for v4
+nzbin $tmp/v4/bin; fake_zsh $tmp/v4/bin 5.7
+fake_pm $tmp/v4/bin apt-get 1 $tmp/v4/pm.log
+out=$(PATH=$tmp/v4/bin /bin/sh $FEFO_ROOT/install.sh --no-deps 2>&1); rc4=$?
+t "old zsh 5.7 --no-deps: rc 1" '(( $rc4 == 1 ))'
+t "old zsh 5.7 --no-deps: command printed" '[[ $out == *"apt-get install -y --only-upgrade zsh"* ]]'
+t "old zsh 5.7 --no-deps: nothing run/installed" '[[ ! -e $tmp/v4/pm.log && ! -e $HOME/.local/bin/fefo && ! -e $XDG_DATA_HOME/fefo ]]'
+
+env_for v5
+nzbin $tmp/v5/bin; fake_zsh $tmp/v5/bin 5.7
+fake_pm $tmp/v5/bin apt-get 0 $tmp/v5/pm.log
+out=$(PATH=$tmp/v5/bin /bin/sh $FEFO_ROOT/install.sh --install-deps --dir $tmp/v5/fefo 2>&1); rc5=$?
+t "old zsh 5.7: failed upgrade rc 1" '(( $rc5 == 1 )) && [[ $out == *"zsh install failed"* ]]'
+t "old zsh 5.7: failed upgrade leaves nothing" '[[ ! -e $HOME/.local/bin/fefo && ! -e $XDG_DATA_HOME/fefo && ! -e $tmp/v5/fefo ]]'
+
+env_for v6
+nzbin $tmp/v6/bin; fake_zsh $tmp/v6/bin 5.7
+fake_pm_stuck $tmp/v6/bin apt-get $tmp/v6/pm.log
+out=$(PATH=$tmp/v6/bin /bin/sh $FEFO_ROOT/install.sh --install-deps --uninstall --yes 2>&1); rc6=$?
+t "old zsh 5.7: still old after upgrade rc 1 + command" '(( $rc6 == 1 )) && [[ $out == *"--only-upgrade zsh"* ]] && [[ $out == *"still older"* ]]'
+
+env_for v7
+nzbin $tmp/v7/bin; fake_zsh $tmp/v7/bin 5.7
+fake_pm $tmp/v7/bin brew 1 $tmp/v7/brew.log
+fake_pm $tmp/v7/bin apt-get 1 $tmp/v7/apt.log
+fake_sudo $tmp/v7/bin $tmp/v7/sudo.log
+fake_uname $tmp/v7/bin Darwin
+out=$(PATH=$tmp/v7/bin /bin/sh $FEFO_ROOT/install.sh --install-deps --uninstall --yes 2>&1); rc7=$?
+t "darwin old zsh: brew upgrade, no sudo/apt" '(( $rc7 == 0 )) && grep -qx "brew upgrade zsh" $tmp/v7/brew.log && [[ ! -e $tmp/v7/sudo.log && ! -e $tmp/v7/apt.log ]]'
+
+env_for v8
+nzbin $tmp/v8/bin
+fake_pm $tmp/v8/bin brew 1 $tmp/v8/brew.log
+fake_sudo $tmp/v8/bin $tmp/v8/sudo.log
+fake_uname $tmp/v8/bin Darwin
+out=$(PATH=$tmp/v8/bin /bin/sh $FEFO_ROOT/install.sh --install-deps --uninstall --yes 2>&1); rc8=$?
+t "darwin missing zsh: brew install, no sudo" '(( $rc8 == 0 )) && grep -qx "brew install zsh" $tmp/v8/brew.log && [[ ! -e $tmp/v8/sudo.log ]]'
+
+env_for v9
+nzbin $tmp/v9/bin
+fake_pm $tmp/v9/bin apt-get 1 $tmp/v9/pm.log
+fake_sudo $tmp/v9/bin $tmp/v9/sudo.log
+out=$(PATH=$tmp/v9/bin /bin/sh $FEFO_ROOT/install.sh --install-deps --uninstall --yes 2>&1); rc9=$?
+t "missing zsh: install through sudo" '(( $rc9 == 0 )) && grep -qx "sudo apt-get install -y zsh" $tmp/v9/sudo.log'
+
+env_for v10
+nzbin $tmp/v10/bin; fake_zsh $tmp/v10/bin 5.9
+fake_pm $tmp/v10/bin apt-get 1 $tmp/v10/pm.log
+out=$(PATH=$tmp/v10/bin FEFO_MIN_ZSH=9.9 /bin/sh $FEFO_ROOT/install.sh --no-deps 2>&1); rc10=$?
+t "FEFO_MIN_ZSH: 5.9 below override, rc 1 + command" '(( $rc10 == 1 )) && [[ $out == *"zsh 5.9 is older than 9.9"* ]] && [[ $out == *"apt-get install -y --only-upgrade zsh"* ]] && [[ ! -e $tmp/v10/pm.log ]]'
+
+typeset -A wantcmd
+wantcmd=(apt-get 'apt-get install -y --only-upgrade zsh' dnf 'dnf upgrade -y zsh' yum 'yum update -y zsh' pacman 'pacman -S --noconfirm zsh' zypper 'zypper --non-interactive update zsh' apk 'apk add -u zsh' brew 'brew upgrade zsh')
+for pm in ${(k)wantcmd}; do
+  env_for m-$pm
+  nzbin $tmp/m-$pm/bin
+  fake_zsh $tmp/m-$pm/bin 5.7
+  fake_uname $tmp/m-$pm/bin Linux
+  fake_exe $tmp/m-$pm/bin $pm
+  out=$(PATH=$tmp/m-$pm/bin /bin/sh $FEFO_ROOT/install.sh --no-deps 2>&1)
+  t "upgrade command: $pm" '[[ $out == *"${wantcmd[$pm]}"* ]]'
+done
+
+# 2f. no silent elevation: non-TTY exits, --install-deps runs, TTY asks
+env_for p1
+nzbin $tmp/p1/bin; fake_zsh $tmp/p1/bin 5.7
+fake_pm $tmp/p1/bin apt-get 1 $tmp/p1/pm.log
+fake_sudo $tmp/p1/bin $tmp/p1/sudo.log
+out=$(PATH=$tmp/p1/bin /bin/sh $FEFO_ROOT/install.sh </dev/null 2>&1); rc=$?
+t "non-tty old zsh: rc 1, command, no run" '(( $rc == 1 )) && [[ $out == *"sudo apt-get install -y --only-upgrade zsh"* ]] && [[ ! -e $tmp/p1/pm.log && ! -e $tmp/p1/sudo.log ]]'
+
+env_for p2
+nzbin $tmp/p2/bin
+fake_pm $tmp/p2/bin apt-get 1 $tmp/p2/pm.log
+fake_sudo $tmp/p2/bin $tmp/p2/sudo.log
+out=$(PATH=$tmp/p2/bin /bin/sh $FEFO_ROOT/install.sh </dev/null 2>&1); rc2=$?
+t "non-tty missing zsh: rc 1, no run" '(( $rc2 == 1 )) && [[ $out == *"sudo apt-get install -y zsh"* ]] && [[ ! -e $tmp/p2/pm.log && ! -e $tmp/p2/sudo.log ]]'
+
+env_for p3
+nzbin $tmp/p3/bin; fake_zsh $tmp/p3/bin 5.7
+fake_pm $tmp/p3/bin apt-get 1 $tmp/p3/pm.log
+fake_sudo $tmp/p3/bin $tmp/p3/sudo.log
+out=$(PATH=$tmp/p3/bin /bin/sh $FEFO_ROOT/install.sh --install-deps --uninstall --yes </dev/null 2>&1); rc3=$?
+t "--install-deps non-tty: runs apt via sudo" '(( $rc3 == 0 )) && grep -qx "sudo apt-get install -y --only-upgrade zsh" $tmp/p3/sudo.log'
+
+env_for p4
+nzbin $tmp/p4/bin; fake_zsh $tmp/p4/bin 5.7
+fake_pm $tmp/p4/bin apt-get 1 $tmp/p4/pm.log
+fake_sudo $tmp/p4/bin $tmp/p4/sudo.log
+out=$(PATH=$tmp/p4/bin /bin/sh $FEFO_ROOT/install.sh --install-deps --no-deps </dev/null 2>&1); rc4=$?
+t "--no-deps wins over --install-deps" '(( $rc4 == 1 )) && [[ ! -e $tmp/p4/pm.log && ! -e $tmp/p4/sudo.log ]]'
+
+env_for p5
+nzbin $tmp/p5/bin; fake_zsh $tmp/p5/bin 5.7
+fake_pm $tmp/p5/bin apt-get 1 $tmp/p5/pm.log
+fake_sudo $tmp/p5/bin $tmp/p5/sudo.log
+out=$(PATH=$tmp/p5/bin /bin/sh $FEFO_ROOT/install.sh --yes </dev/null 2>&1); rc5=$?
+t "--yes alone does not unlock a non-tty" '(( $rc5 == 1 )) && [[ ! -e $tmp/p5/pm.log && ! -e $tmp/p5/sudo.log ]]'
+
+env_for p6
+nzbin $tmp/p6/bin; fake_zsh $tmp/p6/bin 5.7
+fake_pm $tmp/p6/bin apt-get 1 $tmp/p6/pm.log
+fake_sudo $tmp/p6/bin $tmp/p6/sudo.log
+tty_wrap $tmp/p6/run $tmp/p6/bin --yes --uninstall
+out=$(script -qec $tmp/p6/run /dev/null </dev/null 2>&1); rc6=$?
+t "tty --yes: auto-approves" '(( $rc6 == 0 )) && grep -qx "sudo apt-get install -y --only-upgrade zsh" $tmp/p6/sudo.log'
+
+env_for p7
+nzbin $tmp/p7/bin; fake_zsh $tmp/p7/bin 5.7
+fake_pm $tmp/p7/bin apt-get 1 $tmp/p7/pm.log
+fake_sudo $tmp/p7/bin $tmp/p7/sudo.log
+tty_wrap $tmp/p7/run $tmp/p7/bin --uninstall
+out=$(printf 'y\n' | script -qec $tmp/p7/run /dev/null 2>&1); rc7=$?
+t "tty answer y: runs the upgrade" '(( $rc7 == 0 )) && grep -qx "sudo apt-get install -y --only-upgrade zsh" $tmp/p7/sudo.log'
+t "tty prompt names the default" '[[ $out == *"[y/N]"* ]]'
+
+env_for p8
+nzbin $tmp/p8/bin; fake_zsh $tmp/p8/bin 5.7
+fake_pm $tmp/p8/bin apt-get 1 $tmp/p8/pm.log
+fake_sudo $tmp/p8/bin $tmp/p8/sudo.log
+tty_wrap $tmp/p8/run $tmp/p8/bin --uninstall
+out=$(printf 'n\n' | script -qec $tmp/p8/run /dev/null 2>&1); rc8=$?
+t "tty answer n: rc 1, nothing runs" '(( $rc8 == 1 )) && [[ $out == *"[y/N]"* ]] && [[ ! -e $tmp/p8/pm.log && ! -e $tmp/p8/sudo.log ]]'
+
+# 2g. distros outside the table: exact command, exit 1, never run
+env_for n1
+nzbin $tmp/n1/bin; fake_exe $tmp/n1/bin nix-env
+out=$(PATH=$tmp/n1/bin /bin/sh $FEFO_ROOT/install.sh </dev/null 2>&1); rcn1=$?
+t "nixos: nix profile command + alternative" '(( $rcn1 == 1 )) && [[ $out == *"nix profile install nixpkgs#zsh"* ]] && [[ $out == *"nix-env -iA nixpkgs.zsh"* ]]'
+out=$(PATH=$tmp/n1/bin /bin/sh $FEFO_ROOT/install.sh --install-deps </dev/null 2>&1); rcn1b=$?
+t "nixos: --install-deps still refuses" '(( $rcn1b == 1 )) && [[ $out == *"nix profile install nixpkgs#zsh"* ]]'
+
+env_for n2
+nzbin $tmp/n2/bin; fake_uname $tmp/n2/bin FreeBSD
+out=$(PATH=$tmp/n2/bin /bin/sh $FEFO_ROOT/install.sh </dev/null 2>&1); rcn2=$?
+t "freebsd: pkg install command" '(( $rcn2 == 1 )) && [[ $out == *"pkg install -y zsh"* ]]'
+
+env_for n3
+nzbin $tmp/n3/bin
+out=$(PATH=$tmp/n3/bin PREFIX=/data/data/com.termux/files/usr /bin/sh $FEFO_ROOT/install.sh </dev/null 2>&1); rcn3=$?
+t "termux: pkg install command" '(( $rcn3 == 1 )) && [[ $out == *"pkg install -y zsh"* ]]'
 
 # 3. tarball install (offline, file://)
 env_for c
@@ -146,6 +342,15 @@ SHELL=/bin/zsh zsh $FEFO_ROOT/install.zsh --from $FEFO_ROOT $IN >/dev/null 2>&1
 t "profile: zsh install keeps it, adds zshrc" 'grep -q "^# >>> fefo >>>" $HOME/.profile && grep -q "^# >>> fefo >>>" $HOME/.zshrc'
 zsh $FEFO_ROOT/install.zsh --uninstall --yes >/dev/null 2>&1
 t "profile: uninstall removes both blocks" '! grep -q "fefo" $HOME/.profile && ! grep -q "fefo" $HOME/.zshrc'
+
+# 3d. ZDOTDIR (Alpine zshenv) must not move the POSIX .profile
+env_for zd
+mkdir -p $tmp/zd/zdot
+SHELL=/bin/bash ZDOTDIR=$tmp/zd/zdot zsh $FEFO_ROOT/install.zsh --from $FEFO_ROOT $IN >/dev/null 2>&1
+t "zdotdir: .profile stays in HOME" 'grep -q "^# >>> fefo >>>" $HOME/.profile'
+t "zdotdir: no .profile in ZDOTDIR" '[[ ! -e $tmp/zd/zdot/.profile ]]'
+zsh $FEFO_ROOT/install.zsh --uninstall --yes >/dev/null 2>&1
+t "zdotdir: uninstall removes HOME .profile block" '! grep -q "fefo" $HOME/.profile'
 
 # 3b. a real tarball carries everything bin/fefo needs
 env_for r
