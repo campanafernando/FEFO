@@ -7,30 +7,52 @@
   <circle cx="86" cy="81.5" r="6.5" fill="#ff5f57"/>
   <circle cx="108" cy="81.5" r="6.5" fill="#febc2e"/>
   <circle cx="130" cy="81.5" r="6.5" fill="#28c840"/>
-  <text x="800" y="87" text-anchor="middle" fill="#8b96a0" font-family="Inter, 'Segoe UI', Ubuntu, Helvetica, Arial, sans-serif" font-size="15">fefo@linux: ~/EXAMPLE</text>
-  <g font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Ubuntu Mono', monospace" font-size="17" xml:space="preserve" style="white-space:pre" fill="#c9d1d9">
-    <text x="105" y="152"><tspan fill="#4ade80">fefo@linux</tspan><tspan fill="#8b949e">:</tspan><tspan fill="#2dd4bf">~</tspan><tspan fill="#8b949e">$ </tspan><tspan fill="#e6edf3">curl -fsSL https://raw.githubusercontent.com/campanafernando/FEFO/main/install.sh | sh</tspan></text>
-    <text x="105" y="180" fill="#4ade80">FEFO installed.</text>
-    <text x="105" y="208">&#160;&#160;CLI:&#160;&#160;/home/fefo/.local/bin/fefo</text>
-    <text x="105" y="236">&#160;&#160;Home:&#160;/home/fefo/.local/share/fefo</text>
-    <text x="105" y="264"><tspan fill="#4ade80">fefo@linux</tspan><tspan fill="#8b949e">:</tspan><tspan fill="#2dd4bf">~</tspan><tspan fill="#8b949e">$ </tspan><tspan fill="#e6edf3">cd ~/EXAMPLE &amp;&amp; ls</tspan></text>
-    <text x="105" y="292">example-api&#160;&#160;example-infra&#160;&#160;example-web</text>
-    <text x="105" y="320"><tspan fill="#4ade80">fefo@linux</tspan><tspan fill="#8b949e">:</tspan><tspan fill="#2dd4bf">~/EXAMPLE</tspan><tspan fill="#8b949e">$ </tspan><tspan fill="#e6edf3">fefo init --cheap</tspan></text>
-    <text x="105" y="348"><tspan fill="#7d8590">fefo:</tspan> detected 3 git repositories</text>
-    <text x="105" y="376"><tspan fill="#7d8590">fefo:</tspan> added example-api (api/fastapi)</text>
-    <text x="105" y="404"><tspan fill="#7d8590">fefo:</tspan> added example-infra (infra/infra)</text>
-    <text x="105" y="432"><tspan fill="#7d8590">fefo:</tspan> added example-web (service/generic)</text>
-    <text x="105" y="460"><tspan fill="#7d8590">fefo:</tspan> wrote 16 files</text>
-    <text x="105" y="488"><tspan fill="#7d8590">agents:</tspan> created=23 updated=0 kept=0</text>
-    <text x="105" y="516"><tspan fill="#7d8590">fefo:</tspan> indexed example-api (1s)</text>
-    <text x="105" y="544"><tspan fill="#7d8590">fefo:</tspan> indexed example-infra (0s)</text>
-    <text x="105" y="572"><tspan fill="#7d8590">fefo:</tspan> indexed example-web (1s)</text>
-    <text x="105" y="600" fill="#4ade80">fefo: EXAMPLE ready — next: opencode</text>
-    <text x="105" y="628"><tspan fill="#4ade80">fefo@linux</tspan><tspan fill="#8b949e">:</tspan><tspan fill="#2dd4bf">~/EXAMPLE</tspan><tspan fill="#8b949e">$ </tspan><tspan fill="#e6edf3">fefo handoff checkout --status</tspan></text>
-    <text x="105" y="656" fill="#7d8590">lane | DONE? | report lines | last modified</text>
-    <text x="105" y="684">api | <tspan fill="#4ade80">yes</tspan> | 41 | 2026-11-27 11:55</text>
-    <text x="105" y="712">tests | <tspan fill="#4ade80">yes</tspan> | 28 | 2026-11-27 11:55</text>
-    <text x="105" y="740">web | <tspan fill="#4ade80">yes</tspan> | 37 | 2026-11-27 11:55</text>
-    <text x="105" y="768"><tspan fill="#4ade80">fefo@linux</tspan><tspan fill="#8b949e">:</tspan><tspan fill="#2dd4bf">~/EXAMPLE</tspan><tspan fill="#8b949e">$ </tspan><tspan fill="#e6edf3">opencode</tspan><tspan fill="#4ade80">█</tspan></text>
+  <text x="800" y="87" text-anchor="middle" fill="#8b96a0" font-family="Inter, 'Segoe UI', Ubuntu, Helvetica, Arial, sans-serif" font-size="15">fefo@linux: ~/work/acme</text>
+  <g font-family="'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Ubuntu Mono', monospace" font-size="16" xml:space="preserve" style="white-space:pre" fill="#c9d1d9">
+    <text x="105" y="146"><tspan fill="#4ade80">fefo@linux</tspan><tspan fill="#8b949e">:</tspan><tspan fill="#2dd4bf">~/work/acme</tspan><tspan fill="#8b949e">$ </tspan><tspan fill="#e6edf3">fefo init --yes</tspan></text>
+    <text x="105" y="168"><tspan fill="#7d8590">fefo:</tspan> git init (OpenCode reads project config only inside a Git repository)</text>
+    <text x="105" y="190"><tspan fill="#7d8590">fefo: added </tspan><tspan fill="#e6edf3">acme-api</tspan><tspan fill="#8b949e"> (orchestrator/django)</tspan></text>
+    <text x="105" y="212"><tspan fill="#7d8590">fefo: added </tspan><tspan fill="#e6edf3">tracking</tspan><tspan fill="#8b949e"> (api/django)</tspan></text>
+    <text x="105" y="234"><tspan fill="#7d8590">fefo: added </tspan><tspan fill="#e6edf3">acme-web</tspan><tspan fill="#8b949e"> (orchestrator/next)</tspan></text>
+    <text x="105" y="256"><tspan fill="#7d8590">fefo: added </tspan><tspan fill="#e6edf3">ui</tspan><tspan fill="#8b949e"> (web/next)</tspan></text>
+    <text x="105" y="278"><tspan fill="#7d8590">wrote </tspan>opencode.json</text>
+    <text x="105" y="300"><tspan fill="#7d8590">wrote </tspan>AGENTS.md</text>
+    <text x="105" y="322"><tspan fill="#7d8590">wrote </tspan>docs/vault/00-INDEX.md</text>
+    <text x="105" y="344" fill="#7d8590">…</text>
+    <text x="105" y="366"><tspan fill="#7d8590">fefo:</tspan> agents copied 23</text>
+    <text x="105" y="388"><tspan fill="#7d8590">fefo: vault </tspan><tspan fill="#e6edf3">acme-api</tspan><tspan fill="#8b949e"> (1 modules, 0s)</tspan></text>
+    <text x="105" y="410"><tspan fill="#7d8590">fefo: vault </tspan><tspan fill="#e6edf3">tracking</tspan><tspan fill="#8b949e"> (1 modules, 0s)</tspan></text>
+    <text x="105" y="432"><tspan fill="#7d8590">fefo: vault </tspan><tspan fill="#e6edf3">acme-web</tspan><tspan fill="#8b949e"> (1 modules, 0s)</tspan></text>
+    <text x="105" y="454"><tspan fill="#7d8590">fefo: vault </tspan><tspan fill="#e6edf3">ui</tspan><tspan fill="#8b949e"> (1 modules, 0s)</tspan></text>
+    <text x="105" y="476"><tspan fill="#7d8590">fefo: graph: </tspan>29 nodes, 31 edges, <tspan fill="#4ade80">0 unresolved about</tspan></text>
+    <text x="105" y="498" fill="#4ade80">fefo: acme ready at ~/work/acme</text>
+    <text x="105" y="520" fill="#7d8590">next: open opencode here; the orchestrator creates the refresh automation (approve once); manage it in OpenCode Desktop → Automations</text>
+    <text x="105" y="542"><tspan fill="#4ade80">fefo@linux</tspan><tspan fill="#8b949e">:</tspan><tspan fill="#2dd4bf">~/work/acme</tspan><tspan fill="#8b949e">$ </tspan><tspan fill="#e6edf3">fefo vault --changed</tspan></text>
+    <text x="105" y="564"><tspan fill="#7d8590">fefo: vault </tspan><tspan fill="#e6edf3">acme-api</tspan> unchanged</text>
+    <text x="105" y="586"><tspan fill="#7d8590">fefo: vault </tspan><tspan fill="#e6edf3">tracking</tspan> unchanged</text>
+    <text x="105" y="608"><tspan fill="#7d8590">fefo: vault </tspan><tspan fill="#e6edf3">acme-web</tspan> unchanged</text>
+    <text x="105" y="630"><tspan fill="#7d8590">fefo: vault </tspan><tspan fill="#e6edf3">ui</tspan> unchanged</text>
+    <text x="105" y="652"><tspan fill="#4ade80">fefo@linux</tspan><tspan fill="#8b949e">:</tspan><tspan fill="#2dd4bf">~/work/acme</tspan><tspan fill="#8b949e">$ </tspan><tspan fill="#e6edf3">fefo graph --query Shipment</tspan></text>
+    <text x="105" y="674" fill="#7d8590">symbol</text>
+    <text x="182" y="674">ShipmentPage</text>
+    <text x="520" y="674" fill="#8b949e">acme-web/app/page.tsx:1</text>
+    <text x="105" y="696" fill="#7d8590">symbol</text>
+    <text x="182" y="696">ShipmentSerializer</text>
+    <text x="520" y="696" fill="#8b949e">acme-api/core/serializers.py:4</text>
+    <text x="105" y="718" fill="#7d8590">symbol</text>
+    <text x="182" y="718">ShipmentTable</text>
+    <text x="520" y="718" fill="#8b949e">acme-web/ui/components/ShipmentTable.tsx:1</text>
+    <text x="105" y="740" fill="#7d8590">note</text>
+    <text x="182" y="740">Shipment status</text>
+    <text x="520" y="740" fill="#8b949e">docs/vault/notes/shipment-status.md:5</text>
+    <text x="105" y="762" fill="#7d8590">commit</text>
+    <text x="182" y="762">1790da7 ui: shipment table</text>
+    <text x="520" y="762" fill="#8b949e">docs/vault/ui-vault/recent.md:1</text>
+    <text x="105" y="784" fill="#7d8590">commit</text>
+    <text x="182" y="784">5aa2ba1 api: shipment serializer</text>
+    <text x="520" y="784" fill="#8b949e">docs/vault/acme-api-vault/recent.md:1</text>
+    <text x="105" y="806" fill="#7d8590">commit</text>
+    <text x="182" y="806">94cbb38 web: shipment page</text>
+    <text x="520" y="806" fill="#8b949e">docs/vault/acme-web-vault/recent.md:1</text>
   </g>
 </svg>

@@ -1,6 +1,6 @@
 # FEFO
 
-![FEFO in a terminal](docs/assets/fefo-terminal.svg)
+![FEFO in a terminal: init detects the repos, builds the code vaults and the graph, and graph --query returns symbols, notes and commits](docs/assets/fefo-terminal.svg)
 
 FEFO is a thin federation layer for OpenCode: one zsh CLI that writes a
 workspace's root instructions (`AGENTS.md`), OpenCode config (`opencode.json`),
