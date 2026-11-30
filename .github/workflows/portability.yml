@@ -3,6 +3,7 @@ name: portability
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -42,6 +43,28 @@ jobs:
       - name: parse
         run: |
           for f in install.sh share/fefo.sh; do sh -n "$f"; done
+      - name: install smoke (temp HOME, no deps)
+        env:
+          SHELL: /bin/bash
+          FEFO_SKIP_UPDATE_CHECK: "1"
+        run: |
+          export HOME="$RUNNER_TEMP/fefo-home"
+          mkdir -p "$HOME"
+          sh install.sh --from "$GITHUB_WORKSPACE" --yes --no-deps
+          "$HOME/.local/bin/fefo" --version
+          grep -q "^# >>> fefo >>>" "$HOME/.profile"
+          SHELL=/bin/zsh sh install.sh --from "$GITHUB_WORKSPACE" --yes --no-deps
+          grep -q "^# >>> fefo >>>" "$HOME/.zshrc"
+      - name: doctor portability block
+        env:
+          FEFO_SKIP_UPDATE_CHECK: "1"
+        run: |
+          export HOME="$RUNNER_TEMP/fefo-home"
+          cd "$RUNNER_TEMP/fefo-home"
+          mkdir -p .fefo && printf 'fefo 2\nworkspace CI\n' > .fefo/workspace.zsh
+          "$RUNNER_TEMP/fefo-home/.local/bin/fefo" doctor 2>&1 | tee /tmp/doctor.log
+          grep -q "OS: Darwin" /tmp/doctor.log
+          grep -q "tools: BSD" /tmp/doctor.log
       - name: suites
         run: |
           sh tests/portability.sh
