@@ -147,6 +147,14 @@ OpenCode merges, lowest to highest: global `~/.config/opencode`,
 and the managed `/etc/opencode`. FEFO writes `opencode.json` and the federation
 file; the rest is yours.
 
+On OpenCode 2.4.5, `OPENCODE_CONFIG` is honored by a process started with it in
+its environment but not by the already-running shared background service, and
+one service-level value cannot differ per workspace; FEFO's one-shot
+`opencode run` helpers therefore add `--standalone` when `OPENCODE_CONFIG` is
+set, `fefo doctor` probes `opencode --standalone debug config` for the
+`FEDERATION.md` instruction, and interactive sessions that must see the
+federation layer should be started with `opencode --standalone`.
+
 ## Code layer
 
 `fefo vault` resolves a ref per repo (`ref=` → `origin/<ref>`, else the local

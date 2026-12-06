@@ -11,7 +11,8 @@ plugin, mode, or slash command.
 
 ## Requirements
 
-- zsh 5.8+ and git on Linux, WSL or macOS; OpenCode minimum 2.4.3 (Desktop 2.4.3 has the Automations view)
+- zsh 5.8+ and git on Linux, WSL or macOS; OpenCode minimum 2.4.5 (Desktop Automations view available since 2.4.3).
+- Windows native is not supported; use WSL.
 - The installer ensures zsh 5.8+ (installs it when missing, upgrades it when older) through the distro
   package manager; it never elevates privileges silently: on a TTY it asks, in a pipe it prints the
   command and exits (`--install-deps` allows the automated install, `--no-deps` never installs,
@@ -180,3 +181,23 @@ nothing marked `claude=off`. Basic support: no OpenCode model pinning; subagents
 
 `docs/architecture.md` (layout, manifest DSL, config merge), `docs/context.md`
 (knowledge base internals), `docs/workflow.md` (method), `CONTRIBUTING.md`, `CHANGELOG.md`.
+
+## Claude Code portability
+
+`claude on` (default) makes `fefo sync` write `CLAUDE.md` (imports `AGENTS.md`
+and `AGENTS.local.md`), a portable `.mcp.json`, and `.claude/skills/`. Shared
+with OpenCode: the underlying instructions (`AGENTS.md` and `AGENTS.local.md`),
+the manifest's portable MCP servers, and the `vault-search` skill
+(`.claude/skills/<name>` is a relative symlink to
+`../../.agents/skills/<name>`). OpenCode-only: `opencode.json`, the federation
+layer, model pinning and the subagent policy, `browse`, and OpenCode
+automations, worktrees and sessions. `.mcp.json` excludes `browse`, servers
+marked `claude=off`, and servers whose headers use `{file:PATH}`; `{env:VAR}`
+becomes `${VAR}`. Requirements: Claude Code installed, `claude on` in
+`.fefo/workspace.zsh`, and a `fefo sync` after manifest changes. Basic support
+only: no OpenCode model pinning; subagents run on Claude models.
+Leaks through shared `AGENTS.md` (OpenCode-only instructions Claude cannot
+follow literally): Automations/Desktop management, `opencode api` /
+`opencode models` commands, the browse MCP, and the `.opencode/agents/` pack.
+
+For a 24-hour challenge walkthrough, see [docs/hackerrank-orchestrate.md](docs/hackerrank-orchestrate.md).

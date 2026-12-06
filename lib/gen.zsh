@@ -104,7 +104,7 @@ _fefo_gen_opencode() {
       done
       cmdjson+=']'
       [[ -n $envjson ]] && extra+=', "environment":{'"$envjson"'}'
-      [[ -n ${FEFO_M_TIMEOUT[$m]:-} ]] && extra+=', "timeout":'${FEFO_M_TIMEOUT[$m]}
+      [[ -n ${FEFO_M_TIMEOUT[$m]:-} ]] && extra+=', "timeout":{"startup":'${FEFO_M_TIMEOUT[$m]}',"catalog":'${FEFO_M_TIMEOUT[$m]}',"execution":'${FEFO_M_TIMEOUT[$m]}'}'
       srv+=("      $(_fefo_json "$m"): {\"type\": \"local\", \"command\": $cmdjson$extra}")
     else
       local headersjson=''
@@ -128,7 +128,7 @@ _fefo_gen_opencode() {
         extra+=', "headers": '$headersjson
       fi
       [[ ${FEFO_M_OAUTH[$m]:-} == off ]] && extra+=', "oauth":false'
-      [[ -n ${FEFO_M_TIMEOUT[$m]:-} ]] && extra+=', "timeout":'${FEFO_M_TIMEOUT[$m]}
+      [[ -n ${FEFO_M_TIMEOUT[$m]:-} ]] && extra+=', "timeout":{"startup":'${FEFO_M_TIMEOUT[$m]}',"catalog":'${FEFO_M_TIMEOUT[$m]}',"execution":'${FEFO_M_TIMEOUT[$m]}'}'
       srv+=("      $(_fefo_json "$m"): {\"type\": \"remote\", \"url\": $(_fefo_json "$mtarget")$extra}")
     fi
   done
@@ -490,7 +490,7 @@ _fefo_gen_claude_md() {
     print -r -- '@AGENTS.md'
   fi
   print -r -- '@AGENTS.local.md'
-  print -r -- 'OpenCode is the primary harness; the subagent model policy applies only inside OpenCode.'
+  print -r -- 'OpenCode is the primary harness; the subagent model policy, OpenCode automations/Desktop, `opencode api`/`opencode models`, the browse MCP and the agent pack apply only inside OpenCode.'
 }
 
 _fefo_gen_mcp_json() {

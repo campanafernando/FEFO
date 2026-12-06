@@ -197,7 +197,10 @@ cmg() {
     } > "$cmg_context"
     cmg_prompt="Generate one Conventional Commit message for the attached git diff. Return exactly one line, no markdown, no quotes, and no git command. Use English. Prefer the provided prefix unless the diff clearly needs a better type or scope. Summarize the actual change, not the file list. Keep it under 100 characters. Valid types: feat, fix, docs, refactor, test, chore, build, ci, perf, style, revert."
     echo "Generating commit message with $cmg_model..."
-    ai_msg=$(timeout "${CMG_TIMEOUT:-120}" opencode run -m "$cmg_model" --archived --title cmg "$cmg_prompt" --file "$cmg_context" 2>/dev/null | sed -E $'s/\x1B\\[[0-9;]*[A-Za-z]//g' | sed '/^$/d;/^> /d' | tail -1)
+    # --standalone so the shared server cannot drop OPENCODE_CONFIG (federation)
+    local -a cmg_oc=(opencode run)
+    [[ -n ${OPENCODE_CONFIG:-} ]] && cmg_oc=(opencode --standalone run)
+    ai_msg=$(timeout "${CMG_TIMEOUT:-120}" "${cmg_oc[@]}" -m "$cmg_model" --archived --title cmg "$cmg_prompt" --file "$cmg_context" 2>/dev/null | sed -E $'s/\x1B\\[[0-9;]*[A-Za-z]//g' | sed '/^$/d;/^> /d' | tail -1)
     rm -f "$cmg_context"
     ai_msg=$(printf '%s\n' "$ai_msg" | sed -E 's/^```[a-zA-Z]*$//' | sed -E 's/^[[:space:]"`]+//;s/[[:space:]"`]+$//' | grep -E '^(feat|fix|docs|refactor|test|chore|build|ci|perf|style|revert)(\([a-zA-Z0-9._-]+\))?: .+' | tail -1)
     if [[ "$ai_msg" =~ '^(feat|fix|docs|refactor|test|chore|build|ci|perf|style|revert)(\([a-zA-Z0-9._-]+\))?: .+' ]]; then
@@ -260,6 +263,8 @@ EOF
   } > "$doit_context"
   doit_prompt="Execute the task described in the attached doit context."
   doit_args=(run -m "$doit_model" --title doit)
+  # --standalone so the shared server cannot drop OPENCODE_CONFIG (federation)
+  [[ -n ${OPENCODE_CONFIG:-} ]] && doit_args=(--standalone "${doit_args[@]}")
   [[ "$doit_skip_permissions" != "0" ]] && doit_args+=(--auto)
   echo "doit: opencode model=$doit_model dir=$doit_dir"
   if [[ "$doit_skip_permissions" != "0" ]]; then echo "doit: auto-allow enabled"; fi
@@ -295,8 +300,11 @@ bng() {
   } > "$bng_context"
   local bng_prompt="Generate a short git branch name (kebab-case, max 40 chars) for the attached diff. Return exactly one line: the branch name only, no markdown, no quotes, no explanation. Prefix with feat/ fix/ refactor/ chore/ test/ docs/ based on the change type. Examples: feat/add-login-page, fix/null-pointer-crash, refactor/simplify-auth."
   echo "Generating branch name with $bng_model..."
+  # --standalone so the shared server cannot drop OPENCODE_CONFIG (federation)
+  local -a bng_oc=(opencode run)
+  [[ -n ${OPENCODE_CONFIG:-} ]] && bng_oc=(opencode --standalone run)
   local ai_name
-  ai_name=$(timeout "${BNG_TIMEOUT:-120}" opencode run -m "$bng_model" --archived --title bng "$bng_prompt" --file "$bng_context" 2>/dev/null | sed -E $'s/\x1B\\[[0-9;]*[A-Za-z]//g' | sed '/^$/d;/^> /d' | tail -1)
+  ai_name=$(timeout "${BNG_TIMEOUT:-120}" "${bng_oc[@]}" -m "$bng_model" --archived --title bng "$bng_prompt" --file "$bng_context" 2>/dev/null | sed -E $'s/\x1B\\[[0-9;]*[A-Za-z]//g' | sed '/^$/d;/^> /d' | tail -1)
   rm -f "$bng_context"
   ai_name=$(printf '%s\n' "$ai_name" | sed -E 's/^```[a-zA-Z]*$//' | sed -E 's/^[[:space:]"`]+//;s/[[:space:]"`]+$//' | sed '/^$/d' | tail -1)
   local branch_name

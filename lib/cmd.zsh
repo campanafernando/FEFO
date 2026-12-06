@@ -630,6 +630,40 @@ _fefo_doctor_automation() {
   return 0
 }
 
+# federation probe: --standalone honors OPENCODE_CONFIG; the shared background
+# service may ignore a per-workspace value it did not start with
+_fefo_doctor_federation() {
+  emulate -L zsh
+  setopt local_options extended_glob no_unset pipe_fail typeset_silent
+  local ws=$1 fed=$ws/.fefo/federation.json
+  [[ -f $fed ]] || return 0
+  if ! whence -p opencode >/dev/null 2>&1; then
+    print -r -- "! federation probe unavailable (opencode missing) — the shared server may ignore OPENCODE_CONFIG"
+    return 0
+  fi
+  local -a lim=()
+  # 10 s, not 5: --standalone starts a private server before answering
+  if whence -p timeout >/dev/null 2>&1; then
+    lim=(timeout 10)
+  elif whence -p gtimeout >/dev/null 2>&1; then
+    lim=(gtimeout 10)
+  fi
+  # file, not a pipe: same orphaned-grandchild concern as _fefo_doctor_automation
+  local outf body=""
+  outf=$(mktemp "${TMPDIR:-/tmp}/fefo-doctor.XXXXXX") || outf=
+  if [[ -n $outf ]]; then
+    (cd "$ws" && OPENCODE_CONFIG=$fed "${lim[@]}" opencode --standalone debug config >"$outf" 2>/dev/null)
+    body=$(<"$outf")
+    rm -f "$outf"
+  fi
+  if [[ -n $body && $body == *FEDERATION.md* ]]; then
+    print -r -- "✓ federation instruction loads (--standalone debug config)"
+  else
+    print -r -- "! federation instruction not in --standalone debug config — the shared server may ignore OPENCODE_CONFIG; start interactive sessions with: opencode --standalone"
+  fi
+  return 0
+}
+
 _fefo_cmd_doctor() {
   emulate -L zsh
   setopt local_options extended_glob no_unset pipe_fail typeset_silent
@@ -781,6 +815,7 @@ _fefo_cmd_doctor() {
       else
         print -r -- "! federation layer not exported — open a new shell (share/fefo.zsh exports OPENCODE_CONFIG for the current directory)"
       fi
+      _fefo_doctor_federation "$ws"
 
       if (( ! ${FEFO_CLAUDE:-1} )); then
         local cf

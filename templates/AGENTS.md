@@ -47,6 +47,7 @@ FEFO workspace. `fefo sync` writes this file from `.fefo/workspace.zsh`; put you
 
 ## Subagent models
 @@MODEL_POLICY@@
+- Note: per-call `model` pinning is undocumented; keep the ladder, but prefer pinning `model` in agent frontmatter for a configured default.
 - Pass `model` on every subagent call, with the model's highest variant (`#max`, else `#xhigh`, else
   `#high`).
 - Check the model exists first (`opencode models`). If a requested name does not exist, use the closest

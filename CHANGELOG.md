@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- OpenCode: tested minimum raised from 2.4.3 to 2.4.5 (see
+  `docs/opencode-upgrade-notes.md`); Windows native is not supported — use WSL.
+- Docs/version alignment: `README.md` documents the 2.4.5 minimum and lists the
+  OpenCode-only instructions that leak through shared `AGENTS.md` for Claude
+  (Automations/Desktop, `opencode api`/`opencode models`, browse MCP, agent
+  pack); the generated `AGENTS.md` template notes per-call subagent `model`
+  pinning is undocumented — prefer documented agent-frontmatter `model` for a
+  configured default, fallback ladder unchanged.
+- Federation/MCP P0 fixes for OpenCode 2.4.5 (shared-server `OPENCODE_CONFIG`
+  loading and MCP timeout/protocol shape, per `docs/opencode-upgrade-notes.md`
+  P0 items 1–2) handled in Lane G (`lib/`, `share/`); portability/Claude docs
+  added in `docs/portability.md` and `docs/claude-compat-test.md`.
+
+- Docs: add `docs/hackerrank-orchestrate.md` (24-hour challenge plan,
+  architecture talking points, anticipated interviewer questions and a demo
+  checklist) and a `## Claude Code portability` subsection in `README.md`.
+
 - `fefo --version` reports `fefo 3 (zsh)`.
 
 - `fefo` zsh CLI: user commands `init`, `update`, `doctor`, `graph`; agent
@@ -54,6 +71,6 @@
   lines and `#` comments; MCP headers that look secret must use `{env:VAR}`.
 - Performance: `fefo vault` cold 1.5–11 s on repos of 425–1,160 tracked
   files, `--changed` no-op ~0.1 s, graph query ~0.2 s on 50k records.
-- OpenCode: minimum 2.4.3. Desktop 2.4.3 shows the Automations view used by
+- OpenCode: minimum 2.4.5. Desktop 2.4.3 shows the Automations view used by
   `fefo-refresh`; web-fetch "Always allow" is per site; automations keep
   running after a failed run.
