@@ -29,6 +29,10 @@ class RunResult:
     def actions(self) -> tuple[str, ...]:
         return tuple(d.action for d in self.decisions)
 
+    def fingerprint(self) -> tuple[str, ...]:
+        """Every decision, field by field — what "deterministic" must mean."""
+        return tuple(json.dumps(d.as_dict(), sort_keys=True) for d in self.decisions)
+
 
 def run(
     items: Iterable[Item],
@@ -71,7 +75,7 @@ def run_twice(
     """Run the same input twice with fresh describers.
 
     Determinism is a property the caller must be able to check, not a claim in
-    a README. With replay fixtures the two runs are byte-identical.
+    a README. With replay fixtures every decision agrees, field by field.
     """
     first = run(items, make_describer(), policy=policy)
     second = run(items, make_describer(), policy=policy)

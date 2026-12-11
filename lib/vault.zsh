@@ -616,6 +616,12 @@ _fefo_vault_repo() {  # $1 ws $2 name $3 changed $4 force
   fi
   typeset -g _fefo_vault_modlist="${(F)modules}"
 
+  # A repo whose source files all sit at the root has no directory to name as a
+  # module, so the vault would be silently empty. Say it instead.
+  if (( ${#modules} == 0 )) && (( ${#src} > 0 )); then
+    _fefo_warn "vault $name: ${#src} source file(s) only at the repository root; the code layer indexes directories, so this vault has no modules — use git grep in the repo"
+  fi
+
   # ---- extract <sha> outside the repo ----
   local tmp=""
   if (( ${#modules} )); then

@@ -64,9 +64,10 @@ Ensured lines in `.gitignore` (added by sync and by `fefo vault`): `.env`,
 `/docs/vault/graph.tsv`, `/.fefo/.vault.lock`, `/.fefo/federation.json`,
 `/.fefo/FEDERATION.md`.
 
-Workspace pointer: `${XDG_CONFIG_HOME:-$HOME/.config}/fefo/workspace`, one
-absolute path line written by `fefo init`; `share/fefo.zsh` (zsh), `share/fefo.sh` (POSIX) and
-`_fefo_root` read it.
+Workspace registry: `${XDG_CONFIG_HOME:-$HOME/.config}/fefo/workspaces`, one
+`<abs repo path>\t<abs workspace>` line per known repo, written by `fefo init`.
+`_fefo_registry_lookup` picks the deepest entry covering the current directory;
+`share/fefo.zsh` (zsh) and `share/fefo.sh` (POSIX) read the same file.
 
 ## Manifest DSL (`.fefo/workspace.zsh`)
 
@@ -125,8 +126,8 @@ servers that are portable. It never includes `browse` (OpenCode's browser MCP), 
 ## Workspace resolution
 
 `fefo` finds the workspace in this order: `$FEFO_ROOT` → walk up from `$PWD`
-to a directory with `.fefo/workspace.zsh` → `$FEFO_WORKSPACE` → the pointer
-file. Agent commands (`vault`, `graph --query`, `handoff`, `sync`) work from
+to a directory with `.fefo/workspace.zsh` → `$FEFO_WORKSPACE` → the deepest
+registry entry covering `$PWD` (`~/.config/fefo/workspaces`). Agent commands (`vault`, `graph --query`, `handoff`, `sync`) work from
 any child repo. `fefo init` walks up from `$PWD` only, so a fresh directory is
 never captured by an existing workspace.
 

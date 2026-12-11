@@ -63,10 +63,10 @@ class ReplayDescriber:
 
 
 class HeuristicDescriber:
-    """Offline stand-in. Not a model; confidence is capped on purpose."""
+    """Offline stand-in. Not a model; confidence never exceeds 0.95."""
 
     name = "heuristic"
-    CAP = 0.6
+    CEILING = 0.95
 
     _SPAM = re.compile(r"\b(prize|winner|crypto\s+giveaway|click\s+here|act\s+now|limited\s+offer)\b", re.I)
     _PROMO = re.compile(r"\b(sale|discount|%\s*off|coupon|promo|newsletter|unsubscribe)\b", re.I)
@@ -89,13 +89,11 @@ class HeuristicDescriber:
         spans = [m.group(0) for m in (
             self._SPAM.search(text), self._PROMO.search(text), self._URGENT.search(text)
         ) if m]
-        if confidence > self.CAP:
-            confidence = self.CAP if not spans else confidence
         return {
             "category": category,
             "sentiment": "neutral",
             "mentions_user": bool(self._MENTION.search(text)),
-            "confidence": min(confidence, 0.95),
+            "confidence": min(confidence, self.CEILING),
             "evidence": spans[:2],
         }
 

@@ -14,6 +14,36 @@
 - `docs/hackerrank-orchestrate.md`: the 24-hour plan now points at
   `challenge-kit/` so hours 3–6 are not spent on scaffolding.
 
+- Claims now match code, after a judge-perspective audit: "workspace pointer" was
+  wrong everywhere — `fefo init` writes the registry
+  `${XDG_CONFIG_HOME}/fefo/workspaces` and `share/fefo.zsh`/`share/fefo.sh` read
+  it (`README.md`, `docs/architecture.md` ×2, `docs/roadmap.md`,
+  `docs/hackerrank-orchestrate.md`); the `challenge-kit` block no longer splits
+  the 24-hour table; the OpenCode minimum is 2.4.5 everywhere; the counts in
+  `README.md`, `challenge-kit/docs/ADR.md` and `defence.md` are the real ones
+  (30 tests, 1,650 lines); `challenge-kit/scaffold.sh` is executable; the kit's
+  determinism check compares every decision field, not only the action, and the
+  text says that instead of "byte-identical"; the usage report says "describer
+  calls" rather than counting replay as a model call; the heuristic describer
+  always caps confidence; `fixtures/replay.json` carries `_meta` declaring the
+  shipped set hand-authored, not model output; the demo claim is now "the handoff
+  protocol is real, no subagent ran for the recorded transcript"; and
+  `fefo vault` warns instead of silently writing an empty vault for a repo whose
+  sources sit only at the root (`docs/context.md`).
+
+- Portability (zsh → sh), with the boundary now stated and tested:
+  `bin/fefo` refuses to run under sh — the first block is valid POSIX, so
+  `sh bin/fefo` prints a zsh hint and exits 1 instead of dying on
+  `emulate: not found`; `tests/portability.sh` discovers every `.sh` with
+  `find` instead of a hardcoded list, so a new POSIX script is covered the day
+  it lands, and it asserts the refusal path; the cache-page check reads the path
+  the CLI prints rather than guessing `$XDG_CACHE_HOME`, which made it fail under
+  an environment that resets HOME; `tests/darwin.sh` renamed to
+  `tests/darwin.zsh` because it is zsh, not POSIX — it was the only `.sh` that
+  failed `sh -n`. `docs/portability.md` gains "zsh and sh: the boundary": which
+  layer uses which shell, the constructs forbidden in `.sh`, and why there is no
+  sh port of the CLI.
+
 - OpenCode: tested minimum raised from 2.4.3 to 2.4.5 (see
   `docs/opencode-upgrade-notes.md`); Windows native is not supported — use WSL.
 - Docs/version alignment: `README.md` documents the 2.4.5 minimum and lists the

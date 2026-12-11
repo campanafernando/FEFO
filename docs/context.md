@@ -45,7 +45,11 @@ Per repo:
 
 Modules are dirs with `apps.py` (depth ≤2), else top-level source dirs; a
 single-root layout with ≥80% of source under one top dir splits into
-`<top>` and `<top>/<child>`. Skipped: `tests/ test/ __tests__/ migrations/
+`<top>` and `<top>/<child>`. A repository whose source files all sit at the
+root — `main.py`, `index.js` — has no directory to name, so the code layer
+cannot describe it: `fefo vault` prints a warning and the vault has no
+modules. Use `git grep` in that repo until the code is organised into a
+directory. Skipped: `tests/ test/ __tests__/ migrations/
 venv .venv node_modules dist build coverage __pycache__`, `test_*.py
 *_test.py tests.py *.spec.* *.test.*`. Definitions: py `class|def|async def`,
 js/ts `export (default)?(function|class|const|interface|type)`, dart

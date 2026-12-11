@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# tests/darwin.sh — macOS branch coverage without a Mac.
+# tests/darwin.zsh — macOS branch coverage without a Mac.
 #
 # macOS cannot run in Docker (Linux kernel), so this simulates the parts that
 # differ: uname says Darwin, `open` is the opener, `sed --version` fails (BSD

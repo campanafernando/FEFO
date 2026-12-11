@@ -133,7 +133,7 @@ def evaluate(
     items = [case.item for case in case_list]
 
     first, second = run_twice(items, lambda: make_describer(fixtures), policy=policy)
-    determinism = first.actions() == second.actions()
+    determinism = first.fingerprint() == second.fingerprint()
 
     report = Report(total=len(case_list), determinism=determinism)
     for case, decision in zip(case_list, first.decisions):

@@ -12,7 +12,7 @@
   `fefo graph --query` (ranked, cap 20) and the local viewer.
 - Federation layer via `OPENCODE_CONFIG` (`.fefo/federation.json`,
   `.fefo/FEDERATION.md`), exported by `share/fefo.zsh` from the workspace
-  pointer.
+  registry (`~/.config/fefo/workspaces`).
 - Refresh: `fefo vault --changed` at session start and the `fefo-refresh`
   automation created by the orchestrator.
 - Default agent set copy, `vault-search` skill, `fefo handoff` protocol.

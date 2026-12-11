@@ -44,7 +44,7 @@ def cmd_demo(args: argparse.Namespace) -> int:
 
     print("\ncounts:", _counts(first.actions()))
     print("duplicates skipped:", first.duplicates_skipped)
-    print("second run identical:", first.actions() == second.actions())
+    print("second run identical (every field):", first.fingerprint() == second.fingerprint())
 
     if args.trace:
         with Trace(args.trace) as trace:

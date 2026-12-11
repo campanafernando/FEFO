@@ -57,7 +57,9 @@ last-rung fallback, refresh (`30m` default / `session` / `off`), browse, Claude
 files, and which repos keep a code vault (default: active in the last 90 days).
 OpenCode reads project config only inside a Git repo, so `init` runs `git init`
 when needed. It writes the manifest, regenerates managed files, copies default
-agents and the skill, writes the pointer `${XDG_CONFIG_HOME:-$HOME/.config}/fefo/workspace`, and runs `fefo vault --changed`. `--yes` takes every default; it never deletes a repo.
+agents and the skill, records the workspace in the registry
+`${XDG_CONFIG_HOME:-$HOME/.config}/fefo/workspaces` (one `<repo path>\t<workspace>`
+line per known repo), and runs `fefo vault --changed`. `--yes` takes every default; it never deletes a repo.
 
 The next step it prints: open opencode here; the orchestrator creates the
 `fefo-refresh` automation (approve once) and manages it in OpenCode Desktop →
@@ -142,8 +144,8 @@ write, `.env`, `.env.mcp`, `opencode.jsonc`, `.opencode/opencode.json`.
 ## Federation
 
 `share/fefo.zsh` exports `OPENCODE_CONFIG=<ws>/.fefo/federation.json` and
-`FEFO_WORKSPACE=<ws>` when `OPENCODE_CONFIG` is unset and the pointer file
-names a workspace with a federation file. Work inside any repo of the workspace then picks up `.fefo/FEDERATION.md` (workspace knowledge base and safety). The
+`FEFO_WORKSPACE=<ws>` when `OPENCODE_CONFIG` is unset and the registry resolves
+a workspace that has a federation file. Work inside any repo of the workspace then picks up `.fefo/FEDERATION.md` (workspace knowledge base and safety). The
 repo's own `AGENTS.md` wins inside it.
 
 ## Handoff protocol
@@ -179,17 +181,17 @@ nothing marked `claude=off`. Basic support: no OpenCode model pinning; subagents
 
 ## Challenge kit
 
-`challenge-kit/` is the method made concrete: a runnable agent in about a
-thousand lines of standard-library Python, built to survive a timed build and
+`challenge-kit/` is the method made concrete: a runnable agent in about 1,650
+lines of standard-library Python, built to survive a timed build and
 the review that follows. One rule shapes it — **the model describes, the code
 decides** — so the policy is testable without a model, a tainted input can
 never trigger a notification, and every decision names the rule that fired.
 
 ```sh
 cd challenge-kit
-make demo    # 12 cases, offline, from recorded model answers
+make demo    # 12 cases, offline, from saved answers
 make eval    # accuracy, false notify, determinism, gate
-make test    # 23 tests
+make test    # 30 tests
 ```
 
 It is the reference implementation of the method in `templates/AGENTS.md`:
@@ -222,4 +224,4 @@ follow literally): Automations/Desktop management, `opencode api` /
 `opencode models` commands, the browse MCP, and the `.opencode/agents/` pack.
 
 For a 24-hour challenge walkthrough, see [docs/hackerrank-orchestrate.md](docs/hackerrank-orchestrate.md).
-For the runnable agent skeleton used in one, see [challenge-kit/](challenge-kit/).
+For a runnable agent skeleton for that format, see [challenge-kit/](challenge-kit/).

@@ -284,7 +284,7 @@ make report    # output.csv + this file + usage_report.md
 | Run | {stamp} |
 | Describer sources | {", ".join(f"`{k}` × {v}" for k, v in sorted(sources.items())) or "none"} |
 | Items processed | {len(result.decisions)} |
-| Model calls | {sum(1 for obs in result.observations if obs.source in ("live", "replay"))} |
+| Describer calls (replay/live) | {sum(1 for obs in result.observations if obs.source in ("live", "replay"))} |
 | Tokens | {tokens} |
 | Estimated cost | ${cost:.4f} at ${rate_per_mtok:.2f} / 1M tokens |
 | Latency, total | {sum(latencies)} ms |
@@ -300,7 +300,8 @@ make report    # output.csv + this file + usage_report.md
 
 ## Notes
 
-- `replay` is recorded model output; `live` is a real call. The trace records
+- `replay` is saved describer output (the shipped set is hand-authored);
+  `live` is a real call. The trace records
   which one produced each decision.
 - `heuristic` is an offline stand-in, labelled as such, with capped confidence.
   It is never presented as a model.

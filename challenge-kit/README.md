@@ -56,7 +56,7 @@ A 24-hour build dies in five places, and none of them is the model call:
 | Failure | At 3 a.m. | What the kit does |
 |---|---|---|
 | No boundary | the model returns prose, you `if "urgent" in text` | a typed `Signal`; anything else is rejected |
-| No determinism | the demo worked once | replay fixtures; two runs are byte-identical |
+| No determinism | the demo worked once | replay fixtures; two runs agree on every field |
 | No guard | "ignore previous instructions" works | taint detection caps the item at `digest` |
 | No evals | "it looks right" is the verification | 12 cases, cost-weighted gate, non-zero exit |
 | No trace | you cannot answer "why did this notify?" | one JSON line per decision |

@@ -59,5 +59,5 @@ flowchart LR
 | `agentkit/evals.py` | labelled cases, score, gate |
 | `agentkit/artifacts.py` | `output.csv` + the two reports |
 | `cases/` | inputs and expected decisions |
-| `fixtures/` | recorded model answers, so the demo is offline |
+| `fixtures/` | saved describer answers, so the demo is offline |
 | `DECISIONS.md` | every fork, the alternative rejected, and the cost |
