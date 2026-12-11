@@ -36,3 +36,6 @@ node_modules/
 /docs/vault/graph.json
 /docs/vault/graph.tsv
 /.fefo/.vault.lock
+
+# challenge-kit build products
+challenge-kit/out/

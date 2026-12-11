@@ -50,6 +50,34 @@ challenge rules and submission deadline visible.
 | 1:30–2:30 | Write the brief and lane map | Fill the four-part start prompt from `docs/workflow.md`: context, objective, rules, inputs. Decide owned files per lane. |
 | 2:30–3:00 | Create the handoff | `fefo handoff <task> <lane>...`; fill the handoff `README.md`; write `CONTRACT.md` for each implementation lane. |
 | 3:00–14:00 | Build in waves | Launch independent lanes together, refresh vaults when refs move, read reports, run checks, keep decisions in the handoff `README.md`. |
+
+### The agent skeleton is already built
+
+Do not spend hours 3 to 6 on scaffolding. `challenge-kit/` is a working agent in
+standard-library Python, and it is the answer to the four things a timed build
+usually gets wrong:
+
+| Failure | What the kit ships |
+|---|---|
+| No boundary between the model and the decision | `contracts.py`: a typed `Signal`, stricter than a prompt |
+| No determinism | replay fixtures: `make demo` is identical on any machine, offline |
+| No guard for untrusted input | `guard.py` plus a policy rule that caps tainted items at `digest` |
+| No evidence | `evals.py`: labelled cases, cost-weighted gate, exits non-zero |
+
+```sh
+cd challenge-kit && make demo && make eval && make test
+```
+
+Port it in about thirty minutes — the steps are in
+[`challenge-kit/README.md`](../challenge-kit/README.md) ("Porting it to a new
+domain"). The only file that must change for a new problem is `policy.py`,
+plus the `Signal` fields. Everything else — trace, gate, replay, tests, demo —
+survives the swap.
+
+The tradeoffs are written down, not implied:
+[`challenge-kit/docs/ADR.md`](../challenge-kit/docs/ADR.md). The 30-minute
+walkthrough is [`challenge-kit/docs/defence.md`](../challenge-kit/docs/defence.md).
+
 | 14:00–18:00 | Integrate and verify | Merge in the integration lane, run the full suite, inspect the diff, exercise the demo path. |
 | 18:00–21:00 | Prepare the demo | Rehearse the terminal flow, capture a fallback recording, write the one-sentence pitch and the tradeoff list. |
 | 21:00–23:00 | Harden and buffer | Fix only demo-critical issues; rerun `fefo doctor`; freeze the submission. |

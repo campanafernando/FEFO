@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Add `challenge-kit/`: a runnable agent in about 1,700 lines of standard-library
+  Python, the method in `templates/AGENTS.md` made concrete. One rule — the model
+  describes, the code decides. Ships a typed `Signal` contract with a citation
+  check, a deterministic ordered policy, taint detection that caps a tainted item
+  at `digest`, replayable model output so `make demo` is identical offline, a
+  labelled eval set with a cost-weighted gate, a JSONL trace, a schema-checked
+  `output.csv`, and generated `evaluation_report.md` / `usage_report.md`. 30
+  tests, no dependencies. See `challenge-kit/README.md`,
+  `challenge-kit/docs/ADR.md` and `challenge-kit/docs/defence.md`.
+- `docs/hackerrank-orchestrate.md`: the 24-hour plan now points at
+  `challenge-kit/` so hours 3–6 are not spent on scaffolding.
+
 - OpenCode: tested minimum raised from 2.4.3 to 2.4.5 (see
   `docs/opencode-upgrade-notes.md`); Windows native is not supported — use WSL.
 - Docs/version alignment: `README.md` documents the 2.4.5 minimum and lists the

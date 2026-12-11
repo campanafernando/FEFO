@@ -1,0 +1,9 @@
+[
+  {"name": "item_id", "type": "str"},
+  {"name": "action", "type": "str"},
+  {"name": "rule", "type": "str"},
+  {"name": "reason", "type": "str"},
+  {"name": "source", "type": "str"},
+  {"name": "tainted", "type": "bool"},
+  {"name": "confidence", "type": "float", "nullable": true}
+]

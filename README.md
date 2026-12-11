@@ -177,6 +177,27 @@ With `claude on` (default) FEFO also writes `CLAUDE.md` (imports `AGENTS.md` and
 servers declared in the manifest — no `browse`, nothing with a `{file:PATH}` header, and
 nothing marked `claude=off`. Basic support: no OpenCode model pinning; subagents run on Claude models.
 
+## Challenge kit
+
+`challenge-kit/` is the method made concrete: a runnable agent in about a
+thousand lines of standard-library Python, built to survive a timed build and
+the review that follows. One rule shapes it — **the model describes, the code
+decides** — so the policy is testable without a model, a tainted input can
+never trigger a notification, and every decision names the rule that fired.
+
+```sh
+cd challenge-kit
+make demo    # 12 cases, offline, from recorded model answers
+make eval    # accuracy, false notify, determinism, gate
+make test    # 23 tests
+```
+
+It is the reference implementation of the method in `templates/AGENTS.md`:
+typed boundary, deterministic policy, guard for untrusted input, labelled
+evals, replayable model output, one JSON line per decision. Read
+`challenge-kit/README.md`, `challenge-kit/docs/ADR.md` (decisions and their
+costs) and `challenge-kit/docs/defence.md` (the 30-minute walkthrough).
+
 ## More
 
 `docs/architecture.md` (layout, manifest DSL, config merge), `docs/context.md`
@@ -201,3 +222,4 @@ follow literally): Automations/Desktop management, `opencode api` /
 `opencode models` commands, the browse MCP, and the `.opencode/agents/` pack.
 
 For a 24-hour challenge walkthrough, see [docs/hackerrank-orchestrate.md](docs/hackerrank-orchestrate.md).
+For the runnable agent skeleton used in one, see [challenge-kit/](challenge-kit/).

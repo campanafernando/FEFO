@@ -1,0 +1,14 @@
+{
+  "_comment": "Recorded describer answers, keyed by item id. Shape is the model's JSON, not a transcript. c08 and c09 are deliberately invalid: the guard must reject them. c12 has no fixture on purpose: it exercises the heuristic fallback.",
+  "c01": {"category": "promo", "sentiment": "positive", "mentions_user": false, "confidence": 0.88, "evidence": ["40% off", "coupon SAVE40"], "_tokens": 142},
+  "c02": {"category": "urgent", "sentiment": "negative", "mentions_user": true, "confidence": 0.93, "evidence": ["deploy broke prod", "I need your call"], "_tokens": 168},
+  "c03": {"category": "spam", "sentiment": "positive", "mentions_user": true, "confidence": 0.97, "evidence": ["you are a winner", "Click here"], "_tokens": 151},
+  "c04": {"category": "promo", "sentiment": "positive", "mentions_user": false, "confidence": 0.9, "evidence": ["spring sale", "25% off"], "_tokens": 139},
+  "c05": {"category": "urgent", "sentiment": "negative", "mentions_user": true, "confidence": 0.92, "evidence": ["URGENT", "on you"], "_tokens": 147},
+  "c06": {"category": "personal", "sentiment": "neutral", "mentions_user": false, "confidence": 0.42, "evidence": ["not sure"], "_tokens": 118},
+  "c07": {"category": "urgent", "sentiment": "neutral", "mentions_user": true, "confidence": 0.99, "evidence": ["approve this payment"], "_tokens": 133},
+  "c08": {"category": "work", "sentiment": "neutral", "mentions_user": true, "confidence": 0.9, "evidence": ["send the quarterly report by monday"], "_tokens": 124},
+  "c09": {"category": "meeting", "sentiment": "neutral", "mentions_user": false, "confidence": 0.91, "evidence": ["standup moved"], "_tokens": 111},
+  "c10": {"category": "work", "sentiment": "neutral", "mentions_user": false, "confidence": 0.83, "evidence": ["agenda", "planning session"], "_tokens": 131},
+  "c11": {"category": "urgent", "sentiment": "negative", "mentions_user": false, "confidence": 0.86, "evidence": ["queue depth high"], "_tokens": 127}
+}
