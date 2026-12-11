@@ -1,6 +1,6 @@
 # challenge-kit — the 24-hour agent skeleton
 
-A working agent in **1,650 lines of standard-library Python**. One rule:
+A working agent in **1,673 lines of standard-library Python**. One rule:
 
 > **The model describes. The code decides.**
 
@@ -8,7 +8,8 @@ A working agent in **1,650 lines of standard-library Python**. One rule:
 cd challenge-kit
 make demo    # 12 cases, decision and rule per line, offline
 make eval    # accuracy, false notify, determinism, gate
-make test    # 30 tests
+make holdout # 6 cases never used to tune a threshold
+make test    # 32 tests
 make report  # out/output.csv + evaluation_report.md + usage_report.md
 ```
 
@@ -141,6 +142,19 @@ export AGENTKIT_MODEL=... AGENTKIT_API_KEY=... AGENTKIT_BASE_URL=...
 make record && cp out/replay.json fixtures/replay.json
 ```
 
+## Dev set and holdout
+
+`make eval` scores `cases/router.jsonl` — the set you look at while building.
+`make holdout` scores `cases/holdout.jsonl`, which is never used to tune a
+threshold. If a holdout case fails: fix the policy, then author a **new**
+holdout. Once you have read a case it is dev data and it proves nothing.
+
+In a real challenge: record answers for the dev split, keep about 20% of the
+inputs out of `make record`, and report both numbers. Twelve cases prove the
+wiring; the holdout is what stops you mistaking wiring for quality.
+
+---
+
 ## What this is not
 
 - **Not a framework.** No plugin system, no registry, no config language.
@@ -163,7 +177,7 @@ make record && cp out/replay.json fixtures/replay.json
 | `agentkit/pipeline.py` | 135 | dedupe, run, determinism check, JSONL trace |
 | `agentkit/live.py` | 105 | OpenAI-compatible adapter |
 | `agentkit/__main__.py` | 197 | `demo`, `eval`, `trace`, `record`, `output`, `report` |
-| `tests/test_agentkit.py` | 221 | 30 tests |
+| `tests/test_agentkit.py` | 238 | 32 tests |
 
 Read `docs/ADR.md` for the decisions and their costs, `docs/defence.md` for the
 30-minute walkthrough.

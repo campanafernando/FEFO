@@ -4,7 +4,7 @@
 # macOS cannot run in Docker (Linux kernel), so this simulates the parts that
 # differ: uname says Darwin, `open` is the opener, `sed --version` fails (BSD
 # sed needs `-i ''`) and sha256sum is absent (macOS ships shasum). The real
-# macOS run is the `macos` job in .github/workflows/portability.yml or a Mac
+# macOS run is the `macos` job in .github/workflows/ci.yml or a Mac
 # with `sh tests/matrix.sh macos` printed commands.
 #
 # It proves our branches, not the OS: a real Mac is still the only way to

@@ -217,5 +217,22 @@ class Reports(unittest.TestCase):
             self.assertTrue(usage.read_text(encoding="utf-8").startswith("# Usage report"))
 
 
+class Holdout(unittest.TestCase):
+    def test_holdout_passes_the_gate(self):
+        report = evaluate(
+            load_cases(ROOT / "cases" / "holdout.jsonl"),
+            load_fixtures(ROOT / "fixtures" / "holdout.json"),
+        )
+        ok, problems = report.gate()
+        self.assertTrue(ok, problems)
+        self.assertEqual(len(report.false_notify), 0)
+
+    def test_dev_and_holdout_do_not_share_ids(self):
+        def ids(name):
+            return {case.item.id for case in load_cases(ROOT / "cases" / name)}
+
+        self.assertFalse(ids("router.jsonl") & ids("holdout.jsonl"))
+
+
 if __name__ == "__main__":
     unittest.main()

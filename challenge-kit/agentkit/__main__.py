@@ -152,33 +152,36 @@ def _counts(actions) -> str:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="agentkit", description="24-hour agent skeleton")
     parser.add_argument("--version", action="version", version=f"agentkit {__version__}")
-    parser.add_argument("--cases", default=str(CASES), help="cases jsonl (default: %(default)s)")
-    parser.add_argument("--fixtures", default=str(FIXTURES), help="replay fixtures (default: %(default)s)")
-    parser.add_argument("--schema", default=str(SCHEMA), help="output schema (default: %(default)s)")
+
+    # Shared by every subcommand, so `eval --cases X` works without a leading flag.
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--cases", default=str(CASES), help="cases jsonl (default: %(default)s)")
+    common.add_argument("--fixtures", default=str(FIXTURES), help="replay fixtures (default: %(default)s)")
+    common.add_argument("--schema", default=str(SCHEMA), help="output schema (default: %(default)s)")
 
     sub = parser.add_subparsers(dest="command", required=True)
 
-    demo = sub.add_parser("demo", help="run every case and show the decisions")
+    demo = sub.add_parser("demo", parents=[common], help="run every case and show the decisions")
     demo.add_argument("--trace", help="also write a JSONL trace to this path")
     demo.set_defaults(func=cmd_demo)
 
-    ev = sub.add_parser("eval", help="score the cases and exit non-zero on a failed gate")
+    ev = sub.add_parser("eval", parents=[common], help="score the cases and exit non-zero on a failed gate")
     ev.add_argument("--min-accuracy", type=float, default=0.9)
     ev.set_defaults(func=cmd_eval)
 
-    tr = sub.add_parser("trace", help="write a JSONL trace for every case")
+    tr = sub.add_parser("trace", parents=[common], help="write a JSONL trace for every case")
     tr.add_argument("--out", default=str(ROOT / "out" / "trace.jsonl"))
     tr.set_defaults(func=cmd_trace)
 
-    rec = sub.add_parser("record", help="call a live model once per case and save the answers as fixtures")
+    rec = sub.add_parser("record", parents=[common], help="call a live model once per case and save the answers as fixtures")
     rec.add_argument("--out", default=str(ROOT / "out" / "replay.json"))
     rec.set_defaults(func=cmd_record)
 
-    out = sub.add_parser("output", help="write output.csv and output.jsonl")
+    out = sub.add_parser("output", parents=[common], help="write output.csv and output.jsonl")
     out.add_argument("--out", default=str(ROOT / "out"))
     out.set_defaults(func=cmd_output)
 
-    rep = sub.add_parser("report", help="write output.csv plus evaluation and usage reports")
+    rep = sub.add_parser("report", parents=[common], help="write output.csv plus evaluation and usage reports")
     rep.add_argument("--out", default=str(ROOT / "out"))
     rep.add_argument("--rate", type=float, default=0.0, help="USD per 1M tokens, for the cost line")
     rep.add_argument("--min-accuracy", type=float, default=0.9)

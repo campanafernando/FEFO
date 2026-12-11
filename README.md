@@ -191,7 +191,7 @@ never trigger a notification, and every decision names the rule that fired.
 cd challenge-kit
 make demo    # 12 cases, offline, from saved answers
 make eval    # accuracy, false notify, determinism, gate
-make test    # 30 tests
+make test    # 32 tests
 ```
 
 It is the reference implementation of the method in `templates/AGENTS.md`:

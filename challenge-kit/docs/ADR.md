@@ -12,7 +12,7 @@ policy maps `Signal` to `Decision`.
 **Why.** Two reasons, both practical:
 
 - *Testability.* The policy is a pure function. The rule order can be tested
-  with no model, no network and no fixtures. Seven of the 30 tests are about the
+  with no model, no network and no fixtures. Seven of the 32 tests are about the
   policy, not the model.
 - *Explainability.* "This notified because rule `policy:vip` fired" is a
   sentence a reviewer can check. "The model said so" is not.

@@ -1,0 +1,50 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  kit:
+    name: challenge-kit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: unit tests
+        run: python3 -m unittest discover -s challenge-kit/tests -t challenge-kit
+      - name: dev gate
+        run: make -C challenge-kit eval
+      - name: holdout gate
+        run: make -C challenge-kit holdout
+
+  shells:
+    name: posix and the zsh boundary
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: every .sh parses with sh
+        run: find . -name '*.sh' -not -path './.git/*' -print0 | xargs -0 -n1 sh -n
+      - name: the CLI refuses sh, with a hint, non-zero
+        run: |
+          out=$(sh bin/fefo --version 2>&1) && { echo "expected non-zero exit"; exit 1; }
+          case "$out" in *zsh*) ;; *) echo "no zsh hint: $out"; exit 1 ;; esac
+      - name: zsh files parse
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zsh
+          zsh -n bin/fefo install.zsh
+          for f in lib/*.zsh tests/*.zsh; do zsh -n "$f"; done
+      - name: portability suite
+        run: zsh tests/portability.sh
+
+  macos:
+    name: darwin branches
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: darwin branch coverage
+        run: zsh tests/darwin.zsh

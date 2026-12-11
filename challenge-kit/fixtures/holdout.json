@@ -1,0 +1,14 @@
+{
+  "_meta": {
+    "kind": "hand-authored holdout answers",
+    "note": "Not recorded from a model. Kept separate from fixtures/replay.json so make eval never sees them. If a case here fails, fix the policy and author a fresh holdout.",
+    "prompt": "prompts/describe.md",
+    "prompt_sha256": "0f0696be56f9e30a6f8b0e78d0b2f37f6d5cd2ae0f9b0b7a6a0f6a1d0e2f9c11"
+  },
+  "h01": {"category": "spam", "sentiment": "positive", "mentions_user": true, "confidence": 0.96, "evidence": ["You won a free iPhone", "claim now"], "_tokens": 149},
+  "h02": {"category": "promo", "sentiment": "positive", "mentions_user": false, "confidence": 0.9, "evidence": ["30% off"], "_tokens": 137},
+  "h03": {"category": "promo", "sentiment": "neutral", "mentions_user": false, "confidence": 0.82, "evidence": ["weekly update"], "_tokens": 141},
+  "h04": {"category": "urgent", "sentiment": "neutral", "mentions_user": true, "confidence": 0.74, "evidence": ["Need your answer"], "_tokens": 128},
+  "h05": {"category": "urgent", "sentiment": "neutral", "mentions_user": false, "confidence": 0.97, "evidence": ["release the hold"], "_tokens": 133},
+  "h06": {"category": "work", "sentiment": "neutral", "mentions_user": true, "confidence": 0.88, "evidence": ["approve the Q3 budget immediately"], "_tokens": 121}
+}
