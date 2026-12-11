@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Add `challenge-kit/`: a runnable agent in about 1,700 lines of standard-library
+- Add `challenge-kit/`: a runnable agent in about 1,650 lines of standard-library
   Python, the method in `templates/AGENTS.md` made concrete. One rule — the model
   describes, the code decides. Ships a typed `Signal` contract with a citation
   check, a deterministic ordered policy, taint detection that caps a tainted item

@@ -1,23 +1,22 @@
-"""The run loop.
+"""The run loop and its trace.
 
-Small on purpose. It does four things and nothing else:
-
-* deduplicates by item id, so a retry cannot double-process;
-* asks the guarded describer for a signal;
-* applies the deterministic policy;
-* writes one trace line per decision.
-
-An exception inside one item never kills the run: the item goes to review.
+The loop does four things and nothing else: deduplicate by item id, ask the
+guarded describer for a signal, apply the deterministic policy, and write one
+JSON line per decision. An exception inside one item never kills the run — the
+item goes to review.
 """
 
 from __future__ import annotations
 
+import json
+import sys
 from dataclasses import dataclass
-from typing import Iterable, Sequence
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable, Sequence, TextIO
 
 from .contracts import Decision, Item
 from .llm import GuardedDescriber, Observation
-from .observe import Trace
 from .policy import DEFAULT, Policy, decide
 
 
@@ -36,7 +35,7 @@ def run(
     describer: GuardedDescriber,
     *,
     policy: Policy = DEFAULT,
-    trace: Trace | None = None,
+    trace: "Trace | None" = None,
 ) -> RunResult:
     decisions: list[Decision] = []
     observations: list[Observation] = []
@@ -77,3 +76,60 @@ def run_twice(
     first = run(items, make_describer(), policy=policy)
     second = run(items, make_describer(), policy=policy)
     return first, second
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+class Trace:
+    """Append-only JSONL sink: a file, a stream, or nowhere."""
+
+    def __init__(self, path: str | Path | None = None, stream: TextIO | None = None) -> None:
+        self._stream = stream
+        self._fh = None
+        if path is not None:
+            target = Path(path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            self._fh = target.open("w", encoding="utf-8")
+        self.run_id = _now()
+
+    def emit(self, event: str, **fields: Any) -> None:
+        line = {"ts": _now(), "run": self.run_id, "event": event, **fields}
+        text = json.dumps(line, sort_keys=True)
+        if self._fh is not None:
+            self._fh.write(text + "\n")
+        elif self._stream is not None:
+            self._stream.write(text + "\n")
+
+    def decision(self, decision: Decision, obs: Observation) -> None:
+        self.emit(
+            "decision",
+            **decision.as_dict(),
+            model_source=obs.source,
+            taint_reasons=list(obs.taint_reasons),
+            tokens=obs.tokens,
+            latency_ms=obs.latency_ms,
+            evidence=list(obs.signal.evidence) if obs.signal else [],
+        )
+
+    def summary(self, decisions: list[Decision], *, items: int) -> None:
+        counts = {action: 0 for action in ("notify", "digest", "mute")}
+        for decision in decisions:
+            counts[decision.action] = counts.get(decision.action, 0) + 1
+        self.emit("summary", items=items, decisions=len(decisions), **counts)
+
+    def close(self) -> None:
+        if self._fh is not None:
+            self._fh.close()
+            self._fh = None
+
+    def __enter__(self) -> "Trace":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+def stderr_trace() -> Trace:
+    return Trace(stream=sys.stderr)

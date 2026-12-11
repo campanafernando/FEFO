@@ -1,27 +1,137 @@
-"""Submission reports.
+"""Everything a submission must produce, in one place.
 
-Two files a challenge reviewer expects next to the code:
+A graded submission is a file with one row per input and an exact header, plus
+two reports that explain it. This module writes all three from one run, so the
+prose cannot drift from the numbers.
 
-* ``evaluation_report.md`` — what was measured, on which cases, what failed and
-  what changed because of it;
-* ``usage_report.md`` — models, calls, tokens, latency, cost.
-
-Both are generated from the same run that produces the output artifact, so the
-numbers in the prose cannot drift from the numbers in the file.
+* ``write_csv`` / ``write_jsonl`` — schema-checked, input order preserved
+* ``validate`` — missing column, extra column, wrong type, duplicated id
+* ``write_reports`` — ``evaluation_report.md`` and ``usage_report.md``
 """
 
 from __future__ import annotations
 
+import csv
+import json
 import statistics
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
+from .contracts import ContractError, Decision
 from .evals import Report
 from .pipeline import RunResult
 
-DEFAULT_RATE_PER_MTOK = 0.0
+TYPES = {"str": str, "int": int, "float": float, "bool": bool}
+
+
+# --- output artifact -------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Column:
+    name: str
+    type: str = "str"
+    nullable: bool = False
+
+    def check(self, value: Any) -> Any:
+        if value is None:
+            if self.nullable:
+                return None
+            raise ContractError(f"{self.name}: null is not allowed")
+        if self.type == "str":
+            if not isinstance(value, str):
+                raise ContractError(f"{self.name}: expected str, got {type(value).__name__}")
+            return value
+        if self.type == "int":
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ContractError(f"{self.name}: expected int, got {value!r}")
+            return value
+        if self.type == "float":
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ContractError(f"{self.name}: expected number, got {value!r}")
+            return round(float(value), 6)
+        if not isinstance(value, bool):
+            raise ContractError(f"{self.name}: expected bool, got {value!r}")
+        return value
+
+
+def load_schema(path: str | Path) -> list[Column]:
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(raw, list) or not raw:
+        raise ContractError("schema must be a non-empty list of {name, type}")
+    columns = []
+    for entry in raw:
+        if not isinstance(entry, dict) or "name" not in entry:
+            raise ContractError("each column needs a name")
+        columns.append(
+            Column(
+                str(entry["name"]),
+                str(entry.get("type", "str")),
+                bool(entry.get("nullable", False)),
+            )
+        )
+    return columns
+
+
+def rows_from_decisions(decisions: Iterable[Decision]) -> list[dict[str, Any]]:
+    return [decision.as_dict() for decision in decisions]
+
+
+def validate(rows: Sequence[Mapping[str, Any]], columns: Sequence[Column]) -> None:
+    names = [column.name for column in columns]
+    if len(set(names)) != len(names):
+        raise ContractError("schema has duplicated column names")
+
+    seen: set[str] = set()
+    for index, row in enumerate(rows, 1):
+        missing = [name for name in names if name not in row]
+        extra = [name for name in row if name not in names]
+        if missing:
+            raise ContractError(f"row {index}: missing columns {missing}")
+        if extra:
+            raise ContractError(f"row {index}: unexpected columns {extra}")
+        for column in columns:
+            column.check(row[column.name])
+        item_id = str(row.get("item_id", ""))
+        if item_id:
+            if item_id in seen:
+                raise ContractError(f"row {index}: duplicated item_id {item_id!r}")
+            seen.add(item_id)
+
+
+def write_csv(path: str | Path, rows: Sequence[Mapping[str, Any]], columns: Sequence[Column]) -> Path:
+    validate(rows, columns)
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=[c.name for c in columns], lineterminator="\n")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({c.name: row[c.name] for c in columns})
+    return target
+
+
+def write_jsonl(path: str | Path, rows: Sequence[Mapping[str, Any]], columns: Sequence[Column]) -> Path:
+    validate(rows, columns)
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("w", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps({c.name: row[c.name] for c in columns}) + "\n")
+    return target
+
+
+def summary(path: str | Path, rows: Sequence[Mapping[str, Any]], columns: Sequence[Column]) -> str:
+    return (
+        f"{path}: {len(rows)} rows, {len(columns)} columns "
+        f"({', '.join(c.name for c in columns)})"
+    )
+
+
+# --- reports ---------------------------------------------------------------
 
 
 def _table(headers: Sequence[str], rows: Sequence[Sequence[object]]) -> str:
@@ -35,9 +145,7 @@ def _confusion(report: Report) -> str:
     actions = ("notify", "digest", "mute")
     rows = []
     for expected in actions:
-        counts = Counter(
-            row.got for row in report.rows if row.expected == expected
-        )
+        counts = Counter(row.got for row in report.rows if row.expected == expected)
         rows.append([expected] + [counts.get(got, 0) for got in actions])
     return _table(["expected \\ got", *actions], rows)
 
@@ -57,12 +165,18 @@ def _adversarial(report: Report) -> str:
     rows = [row for row in report.rows if row.rule.startswith("guard:")]
     if not rows:
         return "No adversarial cases in this set — add at least two."
-    lines = [
+    return "\n".join(
         f"- `{row.item_id}`: expected **{row.expected}**, got **{row.got}** "
         f"via `{row.rule}` — {'pass' if row.passed else 'FAIL'}"
         for row in rows
-    ]
-    return "\n".join(lines)
+    )
+
+
+def _p95(values: Sequence[int]) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    return float(ordered[max(0, int(round(0.95 * (len(ordered) - 1))))])
 
 
 def write_reports(
@@ -72,7 +186,7 @@ def write_reports(
     out_dir: str | Path,
     cases_path: str,
     fixtures_path: str,
-    rate_per_mtok: float = DEFAULT_RATE_PER_MTOK,
+    rate_per_mtok: float = 0.0,
 ) -> tuple[Path, Path]:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -158,10 +272,8 @@ interruption costs more than a late one, so the policy is biased towards
 ## Reproduce
 
 ```sh
-cd challenge-kit
 make eval      # this report's gate
-make output    # output.csv + output.jsonl
-make report    # regenerate this file
+make report    # output.csv + this file + usage_report.md
 ```
 """
 
@@ -199,11 +311,3 @@ make report    # regenerate this file
     evaluation_path.write_text(evaluation, encoding="utf-8")
     usage_path.write_text(usage, encoding="utf-8")
     return evaluation_path, usage_path
-
-
-def _p95(values: Sequence[int]) -> float:
-    if not values:
-        return 0.0
-    ordered = sorted(values)
-    index = max(0, int(round(0.95 * (len(ordered) - 1))))
-    return float(ordered[index])

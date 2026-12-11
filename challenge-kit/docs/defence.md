@@ -158,6 +158,23 @@ fix before the next round.
 
 ---
 
+## If you need slides
+
+Six, and no more. Each slide is one sentence out loud.
+
+1. **Cover** — "The model describes. The code decides." · 1,700 lines, no dependencies.
+2. **Five ways a 24-hour build dies** — no boundary, no determinism, no guard, no evals, no trace.
+3. **The thesis** — the diagram: describer → `Signal` → policy → `Decision`.
+4. **Three mechanisms you can check** — citation check, taint cap, replay fixtures; one file each.
+5. **Evidence** — 12/12, zero false notify, identical twice, 30 tests.
+6. **Limits** — twelve cases are not a distribution; thresholds set by hand; one step per item.
+
+Do not put on a slide: a demo GIF (not a scored artifact), a metric you cannot
+reproduce from the repository, an architecture box the code does not contain, or
+the words "production-ready".
+
+---
+
 ## When you do not know
 
 Three sentences, in this order:
