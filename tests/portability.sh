@@ -21,16 +21,28 @@ export XDG_CONFIG_HOME=$HOME/.config XDG_CACHE_HOME=$HOME/.cache
 export FEFO_HOME=$ROOT FEFO_SKIP_UPDATE_CHECK=1 FEFO_YES=1
 
 # ---------- 1. POSIX entrypoints parse with sh ----------
-for f in install.sh share/fefo.sh; do
-  if [ ! -f "$ROOT/$f" ]; then
-    skip "sh -n $f (missing)"
-  elif sh -n "$ROOT/$f" 2>"$tmp/sh.err"; then
-    pass "sh -n $f"
+# Discovered, not listed: a new .sh is covered the day it lands.
+find "$ROOT" -name '*.sh' -not -path '*/.git/*' -not -path '*/node_modules/*' -print \
+  > "$tmp/sh.list" 2>/dev/null
+while IFS= read -r f; do
+  rel=${f#"$ROOT"/}
+  if sh -n "$f" 2>"$tmp/sh.err"; then
+    pass "sh -n $rel"
   else
-    fail "sh -n $f"
+    fail "sh -n $rel"
     cat "$tmp/sh.err" >&2
   fi
-done
+done < "$tmp/sh.list"
+
+# The CLI is zsh. Run through sh it must refuse with a hint, not fail halfway.
+if sh "$FEFO" --version >"$tmp/shcli.out" 2>&1; then
+  fail "sh bin/fefo refuses with a zsh hint"
+elif grep -qi 'zsh' "$tmp/shcli.out"; then
+  pass "sh bin/fefo refuses with a zsh hint"
+else
+  fail "sh bin/fefo refuses with a zsh hint"
+  cat "$tmp/shcli.out" >&2
+fi
 
 # ---------- 2. no GNU/BSD-only traps in shipped shell code ----------
 bad=$(grep -rn -e 'sed -i' -e 'grep -P' -e 'readlink -f' \
@@ -91,11 +103,18 @@ if [ -s "$tmp/opened" ]; then
 else
   pass "FEFO_NO_OPEN skips the opener"
 fi
-page=$(find "$XDG_CACHE_HOME" -name know-graph.html 2>/dev/null | head -n 1)
+page=
+if [ -s "$tmp/graph.log" ]; then
+  page=$(sed -n 's/.*fefo: graph: \(.*know-graph.html\).*/\1/p' "$tmp/graph.log" | tail -n 1)
+fi
+if [ -z "$page" ] || [ ! -f "$page" ]; then
+  page=$(find "$XDG_CACHE_HOME" "$HOME/.cache" -name know-graph.html 2>/dev/null | head -n 1)
+fi
 if [ -n "$page" ] && grep -q '"id":"ws:' "$page"; then
   pass "graph writes the cache page"
 else
   fail "graph writes the cache page"
+  cat "$tmp/graph.log" >&2
 fi
 if grep -q 'http://' "$tmp/graph.log"; then
   fail "graph prints no server url (FEFO_NO_OPEN)"

@@ -1,4 +1,13 @@
 #!/usr/bin/env zsh
+# This CLI is zsh. Run through sh it must say so, not fail halfway: the guard
+# below is valid in both shells, and dash/bash/sh all reach it before any
+# zsh-only syntax is parsed.
+if [ -z "${ZSH_VERSION:-}" ]; then
+  printf 'fefo: this CLI needs zsh 5.8+.\n' >&2
+  printf '      run ./bin/fefo directly, or install it:\n' >&2
+  printf '      curl -fsSL https://raw.githubusercontent.com/campanafernando/FEFO/main/install.sh | sh\n' >&2
+  exit 1
+fi
 emulate -L zsh
 setopt local_options extended_glob no_unset pipe_fail typeset_silent
 

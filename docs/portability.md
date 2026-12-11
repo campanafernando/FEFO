@@ -9,7 +9,7 @@ the current implementation and tests.
 | Area | Status | Evidence |
 |---|---|---|
 | Linux | Supported | README states "zsh 5.8+ and git on Linux, WSL or macOS" (`README.md`). CI-style container matrix runs Ubuntu and Alpine (`tests/matrix.sh`). |
-| macOS | Supported | README includes macOS (`README.md`). Darwin-specific behavior is covered by `tests/darwin.sh` and the portability workflow (`tests/darwin.sh`, `.github/workflows/portability.yml` referenced by the test header). |
+| macOS | Supported | README includes macOS (`README.md`). Darwin-specific behavior is covered by `tests/darwin.zsh` and the portability workflow (`tests/darwin.zsh`, `.github/workflows/portability.yml` referenced by the test header). |
 | WSL | Supported | README includes WSL (`README.md`). `install.sh` detects WSL via `uname -r` containing `microsoft` and avoids preferring Linuxbrew on WSL (`install.sh`). Graph opener falls back to `wslview`/`cmd.exe` on WSL (`lib/graph.zsh`). |
 | Windows native | Not supported | No native Windows installer/runtime path is shipped; entrypoints are POSIX/zsh (`install.sh`, `install.zsh`, `bin/fefo`, `share/fefo.sh`, `share/fefo.zsh`). Use WSL (`README.md` platform list implies WSL, not native Windows). |
 | Other Unix-like systems | Best effort, not primary matrix | `install.sh` prints install hints for Termux (`$PREFIX`), FreeBSD (`pkg`), and Nix (`nix profile install` / `nix-env`) when no supported package manager is found, but these are not listed as supported platforms in README. |
@@ -43,6 +43,35 @@ the current implementation and tests.
 - `fefo doctor` reports portability signals read-only: OS name, zsh version,
   detected date/stat flavor (GNU/BSD), and graph opener availability
   (`lib/cmd.zsh`, `tests/portability.sh`).
+
+## zsh and sh: the boundary
+
+FEFO uses two shells on purpose, and they never mix:
+
+| Layer | Shell | Why |
+|---|---|---|
+| `bin/fefo`, `lib/*.zsh`, `share/fefo.zsh`, `install.zsh` | **zsh 5.8+** | associative arrays, `:A`/`:h` modifiers, `zsh/stat`, `setopt`, glob qualifiers |
+| `install.sh`, `share/fefo.sh`, `tests/*.sh`, `challenge-kit/scaffold.sh` | **POSIX sh** | they run before zsh exists, or inside a bash/dash login shell |
+
+Rules that keep the split honest:
+
+- A `.sh` file must pass `sh -n` and must not use `[[ ]]`, arrays, `local`,
+  `function`, `echo -e`, `sed -i`, `grep -P` or `readlink -f`. `tests/portability.sh`
+  enforces both, and it discovers `.sh` files with `find` instead of a hardcoded
+  list, so a new file is covered the day it lands.
+- `install.sh` is the only entrypoint that runs before zsh is guaranteed: it
+  detects or installs zsh, then hands off to `install.zsh`.
+- `share/fefo.sh` is sourced by non-zsh login shells and only exports
+  `FEFO_WORKSPACE` and `OPENCODE_CONFIG`. The `BASH_VERSION` branch exists
+  because bash has no `chpwd` hook; without it the variable would go stale after
+  a `cd`.
+- `bin/fefo` refuses to run under sh instead of failing halfway: the first block
+  is valid POSIX, so `sh bin/fefo` prints a zsh hint and exits 1 rather than
+  dying on `emulate: not found`.
+- There is no sh port of the CLI, and there will not be one. Rewriting
+  associative arrays and glob qualifiers in POSIX would cost more than it buys,
+  and the installer already removes the only case where zsh might be absent. The
+  portable surface is the installer and the helper, not the engine.
 
 ## Claude Code path
 
@@ -105,10 +134,11 @@ Claude Agent integration (`opencode auth login` -> "Claude Agent"); Claude files
 The existing portability checks are:
 
 ```sh
-sh -n install.sh share/fefo.sh
+find . -name '*.sh' -not -path './.git/*' -exec sh -n {} +
 zsh -n install.zsh bin/fefo lib/*.zsh
+sh bin/fefo --version          # must exit 1 with a zsh hint
 zsh tests/portability.sh
-zsh tests/darwin.sh
+zsh tests/darwin.zsh
 sh tests/matrix.sh ubuntu|alpine
 ```
 
