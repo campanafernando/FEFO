@@ -354,7 +354,7 @@ t "zdotdir: uninstall removes HOME .profile block" '! grep -q "fefo" $HOME/.prof
 
 # 3b. a real tarball carries everything bin/fefo needs
 env_for r
-git -C $FEFO_ROOT archive --format=tar.gz --prefix=FEFO/ -o $tmp/r.tgz HEAD
+git -c safe.directory="$FEFO_ROOT" -C $FEFO_ROOT archive --format=tar.gz --prefix=FEFO/ -o $tmp/r.tgz HEAD
 FEFO_INSTALL_TARBALL=file://$tmp/r.tgz zsh $FEFO_ROOT/install.zsh --dir $tmp/r/fefo ${=IN} >/dev/null 2>&1
 t "tarball: lib, templates, share, .agents, .opencode copied" '[[ -x $tmp/r/fefo/bin/fefo && -f $tmp/r/fefo/lib/core.zsh && -f $tmp/r/fefo/lib/cmd.zsh && -f $tmp/r/fefo/templates/AGENTS.md && -f $tmp/r/fefo/share/fefo.zsh && -d $tmp/r/fefo/.agents/skills && -d $tmp/r/fefo/.opencode/agents ]]'
 
