@@ -303,8 +303,8 @@ make report    # output.csv + this file + usage_report.md
 - `replay` is saved describer output (the shipped set is hand-authored);
   `live` is a real call. The trace records
   which one produced each decision.
-- `heuristic` is an offline stand-in, labelled as such, with capped confidence.
-  It is never presented as a model.
+- an item with no recorded answer is an `error:no_fixture` decision, not a guess.
+  There is no keyword fallback to mistake for a model.
 """
 
     evaluation_path = out / "evaluation_report.md"

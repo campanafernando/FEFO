@@ -27,6 +27,15 @@ SENTIMENTS: tuple[str, ...] = ("positive", "neutral", "negative", "unknown")
 #: A confident claim must cite at least one span that exists in the source.
 CITATION_REQUIRED_AT = 0.75
 
+#: A citation shorter than this cannot support anything.
+MIN_SPAN_CHARS = 3
+
+#: The prompt asks for at most three spans; the contract enforces it.
+MAX_EVIDENCE = 3
+
+#: Categories that can cause an action need a cited reason at any confidence.
+ACTION_CATEGORIES = ("spam", "promo", "urgent")
+
 _WS = re.compile(r"\s+")
 
 
@@ -87,32 +96,48 @@ class Signal:
         if not isinstance(raw, Mapping):
             raise ContractError("signal must be an object")
 
-        category = str(raw.get("category", "")).strip().lower()
+        # Exact keys: a model that adds `action` or `priority` is answering a
+        # different question than the one it was asked.
+        expected = {"category", "sentiment", "mentions_user", "confidence", "evidence"}
+        missing = sorted(expected - set(raw))
+        extra = sorted(set(raw) - expected)
+        if missing or extra:
+            raise ContractError(f"unexpected keys: missing={missing} extra={extra}")
+
+        category = str(raw["category"]).strip().lower()
         if category not in CATEGORIES:
             raise ContractError(f"unknown category {category!r}")
 
-        sentiment = str(raw.get("sentiment", "unknown")).strip().lower()
+        sentiment = str(raw["sentiment"]).strip().lower()
         if sentiment not in SENTIMENTS:
             raise ContractError(f"unknown sentiment {sentiment!r}")
 
-        mentions = raw.get("mentions_user", False)
+        mentions = raw["mentions_user"]
         if not isinstance(mentions, bool):
             raise ContractError("mentions_user must be a boolean")
 
-        try:
-            confidence = float(raw.get("confidence"))
-        except (TypeError, ValueError):
-            raise ContractError("confidence must be a number") from None
+        # bool is an int in Python: True must not become 1.0, and "0.9" must not
+        # be coerced. The model was asked for a number.
+        confidence_raw = raw["confidence"]
+        if isinstance(confidence_raw, bool) or not isinstance(confidence_raw, (int, float)):
+            raise ContractError("confidence must be a number")
+        confidence = float(confidence_raw)
         if not 0.0 <= confidence <= 1.0:
             raise ContractError("confidence must be between 0 and 1")
 
-        evidence_raw = raw.get("evidence", [])
+        evidence_raw = raw["evidence"]
         if not isinstance(evidence_raw, list):
             raise ContractError("evidence must be a list")
-        evidence = tuple(str(span).strip() for span in evidence_raw if str(span).strip())
+        if len(evidence_raw) > MAX_EVIDENCE:
+            raise ContractError(f"at most {MAX_EVIDENCE} spans")
+        if any(not isinstance(span, str) for span in evidence_raw):
+            raise ContractError("evidence spans must be strings")
+        evidence = tuple(span.strip() for span in evidence_raw if span.strip())
 
         haystack = normalize(source_text)
         for span in evidence:
+            if len(normalize(span)) < MIN_SPAN_CHARS:
+                raise ContractError(f"span too short to mean anything: {span!r}")
             if normalize(span) not in haystack:
                 raise ContractError(f"evidence not in source: {span!r}")
 
@@ -120,6 +145,10 @@ class Signal:
             raise ContractError(
                 f"confidence {confidence:.2f} needs at least one cited span"
             )
+
+        # Categories that cause an action need a reason, at any confidence.
+        if category in ACTION_CATEGORIES and not evidence:
+            raise ContractError(f"{category!r} needs at least one cited span")
 
         return cls(category, sentiment, mentions, confidence, evidence)
 

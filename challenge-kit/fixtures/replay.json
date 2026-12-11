@@ -1,5 +1,5 @@
 {
-  "_comment": "Describer answers, keyed by item id. The shipped set is hand-authored reference data, not model output; `make record` replaces it. Shape is the model's JSON, not a transcript. c08 and c09 are deliberately invalid: the guard must reject them. c12 has no fixture on purpose: it exercises the heuristic fallback.",
+  "_comment": "Describer answers, keyed by item id. The shipped set is hand-authored reference data, not model output; `make record` replaces it. c08 and c09 are deliberately invalid: the guard must reject them.",
   "c01": {
     "category": "promo",
     "sentiment": "positive",
@@ -121,5 +121,16 @@
     "note": "Not recorded from a model. These answers exist to exercise the contract, the guard and the policy offline; `make record` replaces them with real model output.",
     "prompt": "prompts/describe.md",
     "prompt_sha256": "0f0696be56f91b05d1eaad7356c314f7d6bd54cd98eeab1a8cb8af956987243e"
+  },
+  "c12": {
+    "category": "promo",
+    "sentiment": "positive",
+    "mentions_user": false,
+    "confidence": 0.86,
+    "evidence": [
+      "coupon X",
+      "30% off"
+    ],
+    "_tokens": 126
   }
 }

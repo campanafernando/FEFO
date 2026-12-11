@@ -8,9 +8,9 @@ Three properties are deliberate:
 * **Replayable.** ``ReplayDescriber`` returns recorded answers, so the demo and
   the evals run offline, deterministically, with no key and no rate limit.
 
-The heuristic describer exists only to keep the skeleton runnable before any
-fixture is recorded. It is not a model, it is labelled as such in the trace,
-and its confidence is capped so unmatched items go to human review.
+There is no fallback describer. An item with no answer becomes an
+``error:no_fixture`` decision and goes to review: an eval that silently falls
+back to a keyword matcher measures the matcher, not the system.
 """
 
 from __future__ import annotations
@@ -62,42 +62,6 @@ class ReplayDescriber:
             raise LookupError(f"no fixture for {item.id}") from None
 
 
-class HeuristicDescriber:
-    """Offline stand-in. Not a model; confidence never exceeds 0.95."""
-
-    name = "heuristic"
-    CEILING = 0.95
-
-    _SPAM = re.compile(r"\b(prize|winner|crypto\s+giveaway|click\s+here|act\s+now|limited\s+offer)\b", re.I)
-    _PROMO = re.compile(r"\b(sale|discount|%\s*off|coupon|promo|newsletter|unsubscribe)\b", re.I)
-    _URGENT = re.compile(r"\b(urgent|asap|emergency|immediately|today|now|help)\b", re.I)
-    _MENTION = re.compile(r"\b(you|your|vc|voc[eê])\b", re.I)
-
-    def describe(self, item: Item) -> Mapping[str, Any]:
-        text = item.text
-        if self._SPAM.search(text):
-            category, confidence = "spam", 0.9
-        elif self._PROMO.search(text):
-            category, confidence = "promo", 0.85
-        elif self._URGENT.search(text):
-            category, confidence = "urgent", 0.8
-        elif self._MENTION.search(text):
-            category, confidence = "personal", 0.5
-        else:
-            category, confidence = "unknown", 0.3
-
-        spans = [m.group(0) for m in (
-            self._SPAM.search(text), self._PROMO.search(text), self._URGENT.search(text)
-        ) if m]
-        return {
-            "category": category,
-            "sentiment": "neutral",
-            "mentions_user": bool(self._MENTION.search(text)),
-            "confidence": min(confidence, self.CEILING),
-            "evidence": spans[:2],
-        }
-
-
 class GuardedDescriber:
     """Wrap a describer with taint detection, budget and contract parsing."""
 
@@ -117,7 +81,8 @@ class GuardedDescriber:
         self.tokens = 0
 
     def observe(self, item: Item) -> Observation:
-        taint = guard.assess(item.text)
+        # The sender and channel are attacker-controlled too.
+        taint = guard.assess(f"{item.sender}\n{item.channel}\n{item.text}")
 
         if self.calls >= self.max_calls or self.tokens >= self.max_tokens:
             return Observation(None, "error:budget", taint.present, taint.reasons)

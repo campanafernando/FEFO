@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Add `challenge-kit/`: a runnable agent in about 1,673 lines of standard-library
+- Add `challenge-kit/`: a runnable agent in about 1,858 lines of standard-library
   Python, the method in `templates/AGENTS.md` made concrete. One rule — the model
   describes, the code decides. Ships a typed `Signal` contract with a citation
   check, a deterministic ordered policy, taint detection that caps a tainted item
@@ -21,7 +21,7 @@
   `docs/hackerrank-orchestrate.md`); the `challenge-kit` block no longer splits
   the 24-hour table; the OpenCode minimum is 2.4.5 everywhere; the counts in
   `README.md`, `challenge-kit/docs/ADR.md` and `defence.md` are the real ones
-  (32 tests, 1,673 lines); `challenge-kit/scaffold.sh` is executable; the kit's
+  (56 tests, 1,858 lines); `challenge-kit/scaffold.sh` is executable; the kit's
   determinism check compares every decision field, not only the action, and the
   text says that instead of "byte-identical"; the usage report says "describer
   calls" rather than counting replay as a model call; the heuristic describer
@@ -30,6 +30,19 @@
   protocol is real, no subagent ran for the recorded transcript"; and
   `fefo vault` warns instead of silently writing an empty vault for a repo whose
   sources sit only at the root (`docs/context.md`).
+
+- challenge-kit hardening after a second audit: the keyword "heuristic" describer
+  is gone — an item with no recorded answer is now an `error:no_fixture` decision,
+  so a green eval can never be the regex matcher grading itself. The guard
+  normalises NFKC, removes zero-width joiners (both readings), maps Cyrillic/Greek
+  confusables and covers Portuguese and Spanish, and scans sender and channel as
+  well as the body; `frame` neutralises any tag, not just `<untrusted>`. The
+  contract rejects boolean or string confidence, missing and extra keys, spans
+  under three characters, more than three spans, non-string spans, and an action
+  category (`spam`/`promo`/`urgent`) without a citation. `load_cases` rejects a
+  duplicated id instead of silently scoring fewer cases than it counts. Fixture
+  provenance is checked by a test that recomputes the prompt hash, and generated
+  reports use paths relative to the kit. 56 tests, 12/12 dev, 6/6 holdout.
 
 - Portability (zsh → sh), with the boundary now stated and tested:
   `bin/fefo` refuses to run under sh — the first block is valid POSIX, so

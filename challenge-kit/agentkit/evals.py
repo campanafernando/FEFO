@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from .contracts import ContractError, Decision, Item
-from .llm import GuardedDescriber, HeuristicDescriber, ReplayDescriber
+from .llm import GuardedDescriber, ReplayDescriber
 from .pipeline import RunResult, run, run_twice
 from .policy import DEFAULT, Policy
 
@@ -83,6 +83,7 @@ class Report:
 
 def load_cases(path: str | Path) -> list[Case]:
     cases: list[Case] = []
+    seen: set[str] = set()
     for lineno, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
@@ -90,12 +91,12 @@ def load_cases(path: str | Path) -> list[Case]:
             raw = json.loads(line)
             expect = raw.get("expect") or {}
             action = str(expect["action"])
+            item = Item.from_mapping(raw)
+            if item.id in seen:
+                raise ContractError(f"{path}:{lineno}: duplicated id {item.id!r}")
+            seen.add(item.id)
             cases.append(
-                Case(
-                    item=Item.from_mapping(raw),
-                    expect_action=action,
-                    expect_rule=expect.get("rule"),
-                )
+                Case(item=item, expect_action=action, expect_rule=expect.get("rule"))
             )
         except (json.JSONDecodeError, KeyError, ContractError) as exc:
             raise ContractError(f"{path}:{lineno}: {exc}") from None
@@ -117,10 +118,7 @@ def load_fixtures(path: str | Path) -> dict[str, dict[str, Any]]:
 
 
 def make_describer(fixtures: Mapping[str, Mapping[str, Any]]) -> GuardedDescriber:
-    return GuardedDescriber(
-        ReplayDescriber(fixtures),
-        fallback=HeuristicDescriber(),
-    )
+    return GuardedDescriber(ReplayDescriber(fixtures))
 
 
 def evaluate(

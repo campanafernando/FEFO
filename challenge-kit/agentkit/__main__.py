@@ -29,6 +29,14 @@ def _load(args: argparse.Namespace):
     return cases, fixtures
 
 
+def _display(path: str) -> str:
+    """Relative to the kit when possible, so reports do not leak a home path."""
+    try:
+        return str(Path(path).resolve().relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
 def cmd_demo(args: argparse.Namespace) -> int:
     cases, fixtures = _load(args)
     items = [case.item for case in cases]
@@ -100,8 +108,8 @@ def cmd_report(args: argparse.Namespace) -> int:
         report,
         result,
         out_dir=out,
-        cases_path=args.cases,
-        fixtures_path=args.fixtures,
+        cases_path=_display(args.cases),
+        fixtures_path=_display(args.fixtures),
         rate_per_mtok=args.rate,
     )
     print(summary(csv_path, rows, columns))

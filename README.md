@@ -181,7 +181,7 @@ nothing marked `claude=off`. Basic support: no OpenCode model pinning; subagents
 
 ## Challenge kit
 
-`challenge-kit/` is the method made concrete: a runnable agent in about 1,650
+`challenge-kit/` is the method made concrete: a runnable agent in about 1,858
 lines of standard-library Python, built to survive a timed build and
 the review that follows. One rule shapes it — **the model describes, the code
 decides** — so the policy is testable without a model, a tainted input can
@@ -191,7 +191,7 @@ never trigger a notification, and every decision names the rule that fired.
 cd challenge-kit
 make demo    # 12 cases, offline, from saved answers
 make eval    # accuracy, false notify, determinism, gate
-make test    # 32 tests
+make test    # 56 tests
 ```
 
 It is the reference implementation of the method in `templates/AGENTS.md`:

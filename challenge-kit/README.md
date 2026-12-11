@@ -1,6 +1,6 @@
 # challenge-kit — the 24-hour agent skeleton
 
-A working agent in **1,673 lines of standard-library Python**. One rule:
+A working agent in **1,858 lines of standard-library Python**. One rule:
 
 > **The model describes. The code decides.**
 
@@ -9,7 +9,7 @@ cd challenge-kit
 make demo    # 12 cases, decision and rule per line, offline
 make eval    # accuracy, false notify, determinism, gate
 make holdout # 6 cases never used to tune a threshold
-make test    # 32 tests
+make test    # 56 tests
 make report  # out/output.csv + evaluation_report.md + usage_report.md
 ```
 
@@ -57,7 +57,7 @@ A 24-hour build dies in five places, and none of them is the model call:
 | Failure | At 3 a.m. | What the kit does |
 |---|---|---|
 | No boundary | the model returns prose, you `if "urgent" in text` | a typed `Signal`; anything else is rejected |
-| No determinism | the demo worked once | replay fixtures; two runs agree on every field |
+| No determinism | the demo worked once | replay fixtures; every decision agrees between runs |
 | No guard | "ignore previous instructions" works | taint detection caps the item at `digest` |
 | No evals | "it looks right" is the verification | 12 cases, cost-weighted gate, non-zero exit |
 | No trace | you cannot answer "why did this notify?" | one JSON line per decision |
@@ -69,7 +69,7 @@ A 24-hour build dies in five places, and none of them is the model call:
 ```mermaid
 flowchart LR
   A["item<br/>untrusted text + trusted context"] --> G["guard.assess<br/>taint patterns"]
-  A --> D["describer<br/>replay / live / heuristic"]
+  A --> D["describer<br/>replay / live"]
   D --> V["contract validation<br/>schema + citation check"]
   V --> S["Signal<br/>describes only"]
   G --> P["policy.decide<br/>ordered rules"]
@@ -116,7 +116,7 @@ First match wins. The order *is* the design, so it is a table.
 | 9 | `policy:low_confidence` | digest | uncertainty goes to review, not to the phone |
 | 10 | `policy:default` | digest | |
 
-Every branch has a unit test. The table is executable in `policy.py`.
+Every branch has a test: a unit test or a labelled case. The table is executable in `policy.py`.
 
 ## The artifacts a grader actually reads
 
@@ -161,23 +161,23 @@ wiring; the holdout is what stops you mistaking wiring for quality.
 - **Not an autonomous loop.** One bounded step per item. A 24-hour build cannot
   debug an unbounded loop.
 - **Not a benchmark.** Twelve cases prove the wiring, not the model.
-- **Not magic.** The heuristic describer is labelled `heuristic` in every trace
-  line and its confidence is capped.
+- **Not magic.** An item with no recorded answer is an error, not a guess: it
+  becomes a `digest` decision with `error:no_fixture`, visible in the trace.
 
 ## Files
 
 | Path | Lines | What |
 |---|---|---|
-| `agentkit/contracts.py` | 164 | `Item`, `Signal`, `Decision`, validation |
+| `agentkit/contracts.py` | 193 | `Item`, `Signal`, `Decision`, validation |
 | `agentkit/policy.py` | 113 | the ordered rules — **changes per problem** |
-| `agentkit/llm.py` | 152 | replay, heuristic, guarded describer, budget |
-| `agentkit/guard.py` | 66 | taint patterns, prompt framing |
-| `agentkit/evals.py` | 168 | cases, scoring, gate |
-| `agentkit/artifacts.py` | 313 | `output.csv`, evaluation and usage reports |
-| `agentkit/pipeline.py` | 135 | dedupe, run, determinism check, JSONL trace |
+| `agentkit/llm.py` | 115 | replay, guarded describer, budget |
+| `agentkit/guard.py` | 119 | taint patterns, prompt framing |
+| `agentkit/evals.py` | 166 | cases, scoring, gate |
+| `agentkit/artifacts.py` | 314 | `output.csv`, evaluation and usage reports |
+| `agentkit/pipeline.py` | 139 | dedupe, run, determinism check, JSONL trace |
 | `agentkit/live.py` | 105 | OpenAI-compatible adapter |
-| `agentkit/__main__.py` | 197 | `demo`, `eval`, `trace`, `record`, `output`, `report` |
-| `tests/test_agentkit.py` | 238 | 32 tests |
+| `agentkit/__main__.py` | 208 | `demo`, `eval`, `trace`, `record`, `output`, `report` |
+| `tests/test_agentkit.py` | 370 | 56 tests |
 
 Read `docs/ADR.md` for the decisions and their costs, `docs/defence.md` for the
 30-minute walkthrough.
