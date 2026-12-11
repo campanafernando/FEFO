@@ -5,14 +5,14 @@ names the price paid for it.
 
 ## ADR-1 — The model describes; the code decides
 
-**Decision.** A model call returns a `Signal` (category, sentiment,
+**Decision.** A model call returns a `Signal` (category,
 mentions_user, confidence, evidence). It never returns an action. An ordered
 policy maps `Signal` to `Decision`.
 
 **Why.** Two reasons, both practical:
 
 - *Testability.* The policy is a pure function. The rule order can be tested
-  with no model, no network and no fixtures. Twelve of the 56 tests exercise the
+  with no model, no network and no fixtures. Twelve of the 62 tests exercise the
   policy, not the model.
 - *Explainability.* "This notified because rule `policy:vip` fired" is a
   sentence a reviewer can check. "The model said so" is not.

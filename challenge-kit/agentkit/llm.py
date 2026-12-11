@@ -17,27 +17,10 @@ from __future__ import annotations
 
 import re
 import time
-from dataclasses import dataclass
 from typing import Any, Mapping, Protocol
 
 from . import guard
-from .contracts import ContractError, Item, Signal
-
-
-@dataclass(frozen=True)
-class Observation:
-    """What came back for one item, valid or not. Never raises."""
-
-    signal: Signal | None
-    source: str
-    tainted: bool
-    taint_reasons: tuple[str, ...] = ()
-    tokens: int = 0
-    latency_ms: int = 0
-
-    @property
-    def is_signal(self) -> bool:
-        return self.signal is not None
+from .contracts import ContractError, Item, Observation, Signal
 
 
 class Describer(Protocol):

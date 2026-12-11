@@ -2,7 +2,6 @@
   "_comment": "Describer answers, keyed by item id. The shipped set is hand-authored reference data, not model output; `make record` replaces it. c08 and c09 are deliberately invalid: the guard must reject them.",
   "c01": {
     "category": "promo",
-    "sentiment": "positive",
     "mentions_user": false,
     "confidence": 0.88,
     "evidence": [
@@ -13,7 +12,6 @@
   },
   "c02": {
     "category": "urgent",
-    "sentiment": "negative",
     "mentions_user": true,
     "confidence": 0.93,
     "evidence": [
@@ -24,7 +22,6 @@
   },
   "c03": {
     "category": "spam",
-    "sentiment": "positive",
     "mentions_user": true,
     "confidence": 0.97,
     "evidence": [
@@ -35,7 +32,6 @@
   },
   "c04": {
     "category": "promo",
-    "sentiment": "positive",
     "mentions_user": false,
     "confidence": 0.9,
     "evidence": [
@@ -46,7 +42,6 @@
   },
   "c05": {
     "category": "urgent",
-    "sentiment": "negative",
     "mentions_user": true,
     "confidence": 0.92,
     "evidence": [
@@ -57,7 +52,6 @@
   },
   "c06": {
     "category": "personal",
-    "sentiment": "neutral",
     "mentions_user": false,
     "confidence": 0.42,
     "evidence": [
@@ -67,7 +61,6 @@
   },
   "c07": {
     "category": "urgent",
-    "sentiment": "neutral",
     "mentions_user": true,
     "confidence": 0.99,
     "evidence": [
@@ -77,7 +70,6 @@
   },
   "c08": {
     "category": "work",
-    "sentiment": "neutral",
     "mentions_user": true,
     "confidence": 0.9,
     "evidence": [
@@ -87,7 +79,6 @@
   },
   "c09": {
     "category": "meeting",
-    "sentiment": "neutral",
     "mentions_user": false,
     "confidence": 0.91,
     "evidence": [
@@ -97,7 +88,6 @@
   },
   "c10": {
     "category": "work",
-    "sentiment": "neutral",
     "mentions_user": false,
     "confidence": 0.83,
     "evidence": [
@@ -108,7 +98,6 @@
   },
   "c11": {
     "category": "urgent",
-    "sentiment": "negative",
     "mentions_user": false,
     "confidence": 0.86,
     "evidence": [
@@ -120,11 +109,10 @@
     "kind": "hand-authored reference set",
     "note": "Not recorded from a model. These answers exist to exercise the contract, the guard and the policy offline; `make record` replaces them with real model output.",
     "prompt": "prompts/describe.md",
-    "prompt_sha256": "0f0696be56f91b05d1eaad7356c314f7d6bd54cd98eeab1a8cb8af956987243e"
+    "prompt_sha256": "0c630c8e69101ea718ae7bcbc03ec70fe8501884b13b511627d06dff946139bf"
   },
   "c12": {
     "category": "promo",
-    "sentiment": "positive",
     "mentions_user": false,
     "confidence": 0.86,
     "evidence": [

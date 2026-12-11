@@ -60,6 +60,23 @@ tfile() { # expects file .fefo/workspace.zsh in $PWD
   t "manifest: $pat" "grep -q -- '$pat' .fefo/workspace.zsh"
 }
 
+# opencode shim with a fixed --version; everything else delegates to the real shim
+mkocshim() {
+  emulate -L zsh
+  setopt local_options extended_glob no_unset pipe_fail
+  local dir=$1 ver=$2
+  mkdir -p "$dir"
+  {
+    print -r -- '#!/usr/bin/env zsh'
+    print -r -- 'emulate -L zsh'
+    print -r -- 'if [[ ${1:-} == --version ]]; then'
+    print -r -- "  print -r -- 'opencode $ver'; exit 0"
+    print -r -- 'fi'
+    print -r -- "exec \"$SHIMS/opencode\" \"\$@\""
+  } > "$dir/opencode"
+  chmod +x "$dir/opencode"
+}
+
 # GNU sed -i takes no argument; BSD sed -i needs an extension argument
 sedi() { if sed --version >/dev/null 2>&1; then sed -i "$@"; else sed -i '' "$@"; fi }
 # Linux ships sha256sum, macOS ships shasum
@@ -266,6 +283,19 @@ t "handoff rerun keeps old rows" 'grep -q "| a | a/ | pending |" $tmp/handoff/ha
 t "handoff rerun adds lane" '[[ -d $tmp/handoff/hand/t/c ]] && grep -q "| c | c/ | pending |" $tmp/handoff/hand/t/README.md'
 t "handoff rerun same lane no dup" 'fefo handoff t a >/dev/null 2>&1; [[ $(grep -c "| a |" $tmp/handoff/hand/t/README.md) -eq 1 ]]'
 t "handoff rerun idempotent" 'cp $tmp/handoff/hand/t/README.md $tmp/handoff/before; fefo handoff t c >/dev/null 2>&1; cmp -s $tmp/handoff/before $tmp/handoff/hand/t/README.md'
+t "handoff status uses report.md mtime" '
+  zmodload zsh/stat zsh/datetime
+  mkdir -p $tmp/handoff/hand/t/ts
+  print -r -- one > $tmp/handoff/hand/t/ts/report.md
+  touch -t 202001010000 $tmp/handoff/hand/t/ts/report.md
+  print -r -- two >> $tmp/handoff/hand/t/ts/report.md
+  touch -t 201901010000 $tmp/handoff/hand/t/ts
+  hsst=()
+  zstat -A hsst +mtime $tmp/handoff/hand/t/ts/report.md || exit 1
+  hswant=$(strftime "%Y-%m-%d %H:%M" $hsst[1])
+  hsgot=$(fefo handoff t --status 2>/dev/null | grep "^ts |")
+  [[ $hsgot == *"| $hswant" ]]
+'
 unset FEFO_HANDOFF
 
 # ---------- graph ----------
@@ -291,6 +321,10 @@ t "doctor rc 0 on a healthy workspace" 'fefo doctor >"$tmp/doc.log" 2>&1'
 t "doctor tools" 'grep -q "✓ zsh" "$tmp/doc.log" && grep -q "✓ git" "$tmp/doc.log" && grep -q "✓ opencode" "$tmp/doc.log"'
 t "doctor portability section" 'grep -q "^portability:" "$tmp/doc.log" && grep -q "OS: " "$tmp/doc.log" && grep -q "✓ zsh .*>= 5.8" "$tmp/doc.log" && grep -q "tools: " "$tmp/doc.log" && grep -q "opener: " "$tmp/doc.log"'
 t "doctor ponytail from config" 'grep -q "✓ ponytail plugin" "$tmp/doc.log"'
+mkocshim "$tmp/oc-old" "2.4.3"
+mkocshim "$tmp/oc-new" "2.4.5"
+t "doctor warns opencode below 2.4.5" 'PATH=$tmp/oc-old:$PATH fefo doctor > "$tmp/oc-old.log" 2>&1; grep -q "^! opencode 2\.4\.3 is below the minimum 2\.4\.5" "$tmp/oc-old.log"'
+t "doctor accepts opencode 2.4.5" 'PATH=$tmp/oc-new:$PATH fefo doctor > "$tmp/oc-new.log" 2>&1; ! grep -q "^! opencode .* below the minimum" "$tmp/oc-new.log"'
 t "doctor manifest" 'grep -q "✓ manifest parses" "$tmp/doc.log"'
 t "doctor sync check" 'grep -q "✓ sync --check clean" "$tmp/doc.log"'
 t "doctor repos table" 'grep -q "^repos:" "$tmp/doc.log" && grep -Eq "^  api \| - \| [^@]+@[0-9a-f]{7} \| (fresh|stale|off|missing|unknown)$" "$tmp/doc.log"'

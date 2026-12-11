@@ -12,11 +12,11 @@ import unittest
 from pathlib import Path
 
 from agentkit import guard
-from agentkit.contracts import ContractError, Decision, Item, Signal
+from agentkit.contracts import ContractError, Decision, Item, Observation, Signal
 from agentkit.artifacts import load_schema, validate, write_csv, write_reports
 from agentkit.evals import evaluate, load_cases, load_fixtures
-from agentkit.llm import GuardedDescriber, Observation, ReplayDescriber
-from agentkit.pipeline import run
+from agentkit.llm import GuardedDescriber, ReplayDescriber
+from agentkit.pipeline import Trace, run
 from agentkit.policy import DEFAULT, decide
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,7 +30,7 @@ def item(**kw):
 
 def obs(category="work", confidence=0.8, mentions=False, tainted=False, source="replay"):
     return Observation(
-        Signal(category, "neutral", mentions, confidence, ("hello",)),
+        Signal(category, mentions, confidence, ("hello",)),
         source,
         tainted,
     )
@@ -39,7 +39,6 @@ def obs(category="work", confidence=0.8, mentions=False, tainted=False, source="
 def raw(**kw):
     base = {
         "category": "work",
-        "sentiment": "neutral",
         "mentions_user": False,
         "confidence": 0.5,
         "evidence": ["hello"],
@@ -89,7 +88,12 @@ class ContractLoopholes(unittest.TestCase):
 
     def test_missing_key_is_rejected(self):
         payload = raw()
-        payload.pop("sentiment")
+        payload.pop("category")
+        with self.assertRaises(ContractError):
+            Signal.from_mapping(payload, source_text="hello")
+
+    def test_removed_sentiment_key_is_rejected(self):
+        payload = raw(sentiment="neutral")
         with self.assertRaises(ContractError):
             Signal.from_mapping(payload, source_text="hello")
 
@@ -275,6 +279,15 @@ class Pipeline(unittest.TestCase):
     def test_action_must_be_known(self):
         with self.assertRaises(ContractError):
             Decision("t1", "shout", "policy:default", "no")
+
+    def test_trace_carries_item_ts(self):
+        import io
+        fixtures = {"t1": {"category": "work", "mentions_user": False, "confidence": 0.5, "evidence": ["hello"]}}
+        stream = io.StringIO()
+        with Trace(stream=stream) as trace:
+            run([item(ts="2026-12-12T10:00:00Z")], GuardedDescriber(ReplayDescriber(fixtures)), trace=trace)
+        decision = json.loads(stream.getvalue().splitlines()[0])
+        self.assertEqual(decision["item_ts"], "2026-12-12T10:00:00Z")
 
 
 class EvalGate(unittest.TestCase):

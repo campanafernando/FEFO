@@ -57,7 +57,7 @@ git add -A && git commit -qm init
 
 cd "$TMP/ws"
 # claude is on by default; --yes accepts defaults (no interactive toggle needed)
-/home/fefo/fefo/campanafernando/FEFO/bin/fefo init --yes --name claude-test \
+./bin/fefo init --yes --name claude-test \
   --repo "$TMP/repos/api" --repo "$TMP/repos/web"
 ```
 

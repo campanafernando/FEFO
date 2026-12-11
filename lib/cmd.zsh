@@ -449,7 +449,9 @@ _fefo_cmd_handoff() {
       fi
       local -a st
       local mtime=0
-      zstat -A st +mtime "$lane" 2>/dev/null && mtime=${st[1]:-0}
+      local mtime_src=$lane
+      [[ -f $lane/report.md ]] && mtime_src=$lane/report.md
+      zstat -A st +mtime "$mtime_src" 2>/dev/null && mtime=${st[1]:-0}
       local pretty
       pretty=$(strftime '%Y-%m-%d %H:%M' $mtime 2>/dev/null)
       print -r -- "$lname | $done | $lines | $pretty"
@@ -706,7 +708,18 @@ _fefo_cmd_doctor() {
 
   # opencode
   if whence -p opencode >/dev/null 2>&1; then
-    print -r -- "✓ opencode ($(opencode --version 2>/dev/null))"
+    local ocv ocv_num
+    ocv=$(opencode --version 2>/dev/null)
+    print -r -- "✓ opencode ($ocv)"
+    ocv_num=$ocv
+    if [[ $ocv_num =~ '([0-9]+(\.[0-9]+)+)' ]]; then
+      ocv_num=$match[1]
+    else
+      ocv_num=""
+    fi
+    if [[ -n $ocv_num ]] && ! _fefo_version_ge "$ocv_num" "2.4.5"; then
+      print -r -- "! opencode $ocv_num is below the minimum 2.4.5 — run: opencode upgrade"
+    fi
     _fefo_check_opencode_version
   else
     print -r -- "✗ opencode missing"; ((fails++))

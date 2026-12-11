@@ -12,8 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .contracts import Decision, Item, Signal
-from .llm import Observation
+from .contracts import Decision, Item, Observation, Signal
 
 
 @dataclass(frozen=True)

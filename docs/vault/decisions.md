@@ -53,7 +53,7 @@ never writes inside a repo; local or uncommitted work is checked with scoped
 ## Federation via OPENCODE_CONFIG
 
 `share/fefo.zsh` exports `OPENCODE_CONFIG=<ws>/.fefo/federation.json` from the
-workspace pointer, so work inside any repo of the workspace picks up
+workspace registry (`~/.config/fefo/workspaces`), so work inside any repo of the workspace picks up
 `.fefo/FEDERATION.md` (workspace knowledge base and safety) without FEFO
 writing inside the repo. The repo's own `AGENTS.md` wins inside it.
 

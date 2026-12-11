@@ -17,6 +17,8 @@
   automation created by the orchestrator.
 - Default agent set copy, `vault-search` skill, `fefo handoff` protocol.
 - Installer with `--update`; cmg/bng/doit helpers ship too.
+- `challenge-kit/`: reference agent + eval harness in standard-library Python,
+  not loaded by the CLI.
 
 ## In progress
 

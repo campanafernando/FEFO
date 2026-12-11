@@ -3,7 +3,7 @@
 Audience: AI interviewer. Length: about six minutes. This is a script with
 verbatim commands and outputs from a real run, not a mock-up.
 
-- FEFO CLI under test: `/home/fefo/fefo/campanafernando/FEFO/bin/fefo`
+- FEFO CLI under test: `bin/fefo`
   (`fefo 3 (zsh)`)
 - Demo workspace: `/tmp/fefo-demo`
 - Environment: Linux, zsh 5.9, git 2.43, OpenCode 2.4.5
@@ -16,7 +16,7 @@ absolute CLI path for `init`; for the shorter commands below, export the repo's
 `bin` directory first:
 
 ```sh
-export PATH="/home/fefo/fefo/campanafernando/FEFO/bin:$PATH"
+export PATH="$PWD/bin:$PATH"
 cd /tmp/fefo-demo
 fefo --version        # fefo 3 (zsh)
 ```
@@ -94,7 +94,7 @@ never deletes a repo.
 
 ```sh
 cd /tmp/fefo-demo
-/home/fefo/fefo/campanafernando/FEFO/bin/fefo init --yes
+./bin/fefo init --yes
 ```
 
 First-run output in this sandbox:
@@ -361,7 +361,7 @@ Read the warnings honestly:
   probe needs the OpenCode API. In a session, the orchestrator creates
   `fefo-refresh` once and doctor reports active, paused or missing.
 - The federation warning is specific to this image: the installed
-  `/home/fefo/.local/bin/zsh` wrapper forces `HOME`/`ZDOTDIR`, and a global
+  `$HOME/.local/bin/zsh` wrapper forces `HOME`/`ZDOTDIR`, and a global
   `.zshenv` exports another workspace's `OPENCODE_CONFIG`. With the workspace's
   own environment, doctor prints `✓ federation layer active`:
 
@@ -414,8 +414,8 @@ that. `fefo vault --changed` is the fast path, `--fetch` updates remotes, and
 
 ### Why a graph instead of embeddings
 
-It is local, deterministic, serverless, fast (roughly 0.2 s in the documented
-target), and works from an exact commit. The graph indexes the base; it does not
+It is local, deterministic, serverless, measured under 0.3 s on 30k lines / 4 MB
+(`tests/graph.zsh`; 50k was never benchmarked), and works from an exact commit. The graph indexes the base; it does not
 replace reading the file. There is no semantic search yet, and that is a named
 roadmap item rather than a hidden limitation.
 
@@ -504,9 +504,9 @@ overrides `OPENCODE_CONFIG`):
 
 ```sh
 # /tmp/opencode/fefo-zdotdir/.zshenv
-module_path=(/home/fefo/.local/opt/zsh/usr/lib/x86_64-linux-gnu/zsh/5.9)
-fpath=(/home/fefo/.local/opt/zsh/usr/share/zsh/functions/*(N) $fpath)
-export PATH="/home/fefo/.local/bin:$PATH"
+module_path=($HOME/.local/opt/zsh/usr/lib/x86_64-linux-gnu/zsh/5.9)
+fpath=($HOME/.local/opt/zsh/usr/share/zsh/functions/*(N) $fpath)
+export PATH="$HOME/.local/bin:$PATH"
 export OPENCODE_CONFIG=/tmp/fefo-demo/.fefo/federation.json
 export FEFO_WORKSPACE=/tmp/fefo-demo
 ```
@@ -515,8 +515,8 @@ export FEFO_WORKSPACE=/tmp/fefo-demo
 cd /tmp/fefo-demo
 ZDOTDIR=/tmp/opencode/fefo-zdotdir HOME=/home/isabella \
 OPENCODE_CONFIG=/tmp/fefo-demo/.fefo/federation.json \
-/home/fefo/.local/opt/zsh/bin/zsh \
-/home/fefo/fefo/campanafernando/FEFO/bin/fefo doctor
+$HOME/.local/opt/zsh/bin/zsh \
+./bin/fefo doctor
 ```
 
 Known sandbox-specific notes:

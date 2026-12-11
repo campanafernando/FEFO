@@ -2,9 +2,8 @@
 
 Two rules keep the agent testable without a model in the loop:
 
-1. The model only *describes* an item (:class:`Signal`): a category, a
-   sentiment, whether the user is mentioned, a confidence, and the spans it
-   cites as evidence.
+1. The model only *describes* an item (:class:`Signal`): a category, whether
+   the user is mentioned, a confidence, and the spans it cites as evidence.
 2. Code *decides* (:class:`Decision`): an ordered, deterministic policy that
    lives in ``policy.py``.
 
@@ -22,7 +21,6 @@ from typing import Any, Mapping
 
 ACTIONS: tuple[str, ...] = ("notify", "digest", "mute")
 CATEGORIES: tuple[str, ...] = ("urgent", "personal", "work", "promo", "spam", "unknown")
-SENTIMENTS: tuple[str, ...] = ("positive", "neutral", "negative", "unknown")
 
 #: A confident claim must cite at least one span that exists in the source.
 CITATION_REQUIRED_AT = 0.75
@@ -86,7 +84,6 @@ class Signal:
     """What the model is allowed to say. No verbs, no actions."""
 
     category: str
-    sentiment: str
     mentions_user: bool
     confidence: float
     evidence: tuple[str, ...] = ()
@@ -98,7 +95,7 @@ class Signal:
 
         # Exact keys: a model that adds `action` or `priority` is answering a
         # different question than the one it was asked.
-        expected = {"category", "sentiment", "mentions_user", "confidence", "evidence"}
+        expected = {"category", "mentions_user", "confidence", "evidence"}
         missing = sorted(expected - set(raw))
         extra = sorted(set(raw) - expected)
         if missing or extra:
@@ -107,10 +104,6 @@ class Signal:
         category = str(raw["category"]).strip().lower()
         if category not in CATEGORIES:
             raise ContractError(f"unknown category {category!r}")
-
-        sentiment = str(raw["sentiment"]).strip().lower()
-        if sentiment not in SENTIMENTS:
-            raise ContractError(f"unknown sentiment {sentiment!r}")
 
         mentions = raw["mentions_user"]
         if not isinstance(mentions, bool):
@@ -150,16 +143,31 @@ class Signal:
         if category in ACTION_CATEGORIES and not evidence:
             raise ContractError(f"{category!r} needs at least one cited span")
 
-        return cls(category, sentiment, mentions, confidence, evidence)
+        return cls(category, mentions, confidence, evidence)
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "category": self.category,
-            "sentiment": self.sentiment,
             "mentions_user": self.mentions_user,
             "confidence": round(self.confidence, 4),
             "evidence": list(self.evidence),
         }
+
+
+@dataclass(frozen=True)
+class Observation:
+    """What came back for one item, valid or not. Never raises."""
+
+    signal: Signal | None
+    source: str
+    tainted: bool
+    taint_reasons: tuple[str, ...] = ()
+    tokens: int = 0
+    latency_ms: int = 0
+
+    @property
+    def is_signal(self) -> bool:
+        return self.signal is not None
 
 
 @dataclass(frozen=True)

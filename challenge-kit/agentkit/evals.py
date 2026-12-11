@@ -20,12 +20,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from .contracts import ContractError, Decision, Item
+from .contracts import ACTIONS, ContractError, Decision, Item
 from .llm import GuardedDescriber, ReplayDescriber
 from .pipeline import RunResult, run, run_twice
 from .policy import DEFAULT, Policy
 
-FALSE_NOTIFY = ("digest", "mute")
+FALSE_NOTIFY = tuple(action for action in ACTIONS if action != "notify")
 
 
 @dataclass(frozen=True)

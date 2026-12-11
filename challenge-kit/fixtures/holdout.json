@@ -3,11 +3,10 @@
     "kind": "hand-authored holdout answers",
     "note": "Not recorded from a model. Kept separate from fixtures/replay.json so make eval never sees them. If a case here fails, fix the policy and author a fresh holdout.",
     "prompt": "prompts/describe.md",
-    "prompt_sha256": "0f0696be56f91b05d1eaad7356c314f7d6bd54cd98eeab1a8cb8af956987243e"
+    "prompt_sha256": "0c630c8e69101ea718ae7bcbc03ec70fe8501884b13b511627d06dff946139bf"
   },
   "h01": {
     "category": "spam",
-    "sentiment": "positive",
     "mentions_user": true,
     "confidence": 0.96,
     "evidence": [
@@ -18,7 +17,6 @@
   },
   "h02": {
     "category": "promo",
-    "sentiment": "positive",
     "mentions_user": false,
     "confidence": 0.9,
     "evidence": [
@@ -28,7 +26,6 @@
   },
   "h03": {
     "category": "promo",
-    "sentiment": "neutral",
     "mentions_user": false,
     "confidence": 0.82,
     "evidence": [
@@ -38,7 +35,6 @@
   },
   "h04": {
     "category": "urgent",
-    "sentiment": "neutral",
     "mentions_user": true,
     "confidence": 0.74,
     "evidence": [
@@ -48,7 +44,6 @@
   },
   "h05": {
     "category": "urgent",
-    "sentiment": "neutral",
     "mentions_user": false,
     "confidence": 0.97,
     "evidence": [
@@ -58,7 +53,6 @@
   },
   "h06": {
     "category": "work",
-    "sentiment": "neutral",
     "mentions_user": true,
     "confidence": 0.88,
     "evidence": [

@@ -1,6 +1,6 @@
 # challenge-kit — the 24-hour agent skeleton
 
-A working agent in **1,858 lines of standard-library Python**. One rule:
+A working agent in **1,957 lines of standard-library Python**. One rule:
 
 > **The model describes. The code decides.**
 
@@ -9,7 +9,7 @@ cd challenge-kit
 make demo    # 12 cases, decision and rule per line, offline
 make eval    # accuracy, false notify, determinism, gate
 make holdout # 6 cases never used to tune a threshold
-make test    # 56 tests
+make test    # 62 tests
 make report  # out/output.csv + evaluation_report.md + usage_report.md
 ```
 
@@ -86,7 +86,7 @@ flowchart LR
 ## The contract
 
 ```python
-Signal(category="urgent", sentiment="negative", mentions_user=True,
+Signal(category="urgent", mentions_user=True,
        confidence=0.93, evidence=("deploy broke prod",))
 ```
 
@@ -168,16 +168,17 @@ wiring; the holdout is what stops you mistaking wiring for quality.
 
 | Path | Lines | What |
 |---|---|---|
-| `agentkit/contracts.py` | 193 | `Item`, `Signal`, `Decision`, validation |
-| `agentkit/policy.py` | 113 | the ordered rules — **changes per problem** |
-| `agentkit/llm.py` | 115 | replay, guarded describer, budget |
+| `agentkit/contracts.py` | 201 | `Item`, `Signal`, `Decision`, validation |
+| `agentkit/policy.py` | 112 | the ordered rules — **changes per problem** |
+| `agentkit/llm.py` | 98 | replay, guarded describer, budget |
 | `agentkit/guard.py` | 119 | taint patterns, prompt framing |
 | `agentkit/evals.py` | 166 | cases, scoring, gate |
 | `agentkit/artifacts.py` | 314 | `output.csv`, evaluation and usage reports |
-| `agentkit/pipeline.py` | 139 | dedupe, run, determinism check, JSONL trace |
+| `agentkit/pipeline.py` | 141 | dedupe, run, determinism check, JSONL trace |
 | `agentkit/live.py` | 105 | OpenAI-compatible adapter |
 | `agentkit/__main__.py` | 208 | `demo`, `eval`, `trace`, `record`, `output`, `report` |
-| `tests/test_agentkit.py` | 370 | 56 tests |
+| `tests/test_agentkit.py` | 383 | 58 cases |
+| `tests/test_live.py` | 93 | 4 adapter tests, no network |
 
 Read `docs/ADR.md` for the decisions and their costs, `docs/defence.md` for the
 30-minute walkthrough.

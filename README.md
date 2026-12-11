@@ -47,6 +47,10 @@ fefo init        # scans api/ and web/, builds vaults + graph
 opencode         # then: "act as orchestrator: <spec>"
 ```
 
+Use an empty parent directory for the workspace — the first `init` also scans
+siblings, so a busy parent (such as your home directory) can pull in unrelated
+repos.
+
 `fefo init` adds the git roots it finds and marks nested repos with
 `parent=`. The first run scans the workspace's children, its siblings and
 `--repo PATH`; a rerun scans only the workspace's children, nested repos of
@@ -150,9 +154,10 @@ repo's own `AGENTS.md` wins inside it.
 
 ## Handoff protocol
 
-`fefo handoff <task> <lane>...` creates `<handoff-root>/<task>/` (mode 700)
-with `README.md` (targets, rules, decisions, lane table) and lane dirs; default
-root `/var/tmp/fefo/<ws-slug>`. Each lane writes `report.md`, then an empty
+`fefo handoff <task> <lane>...` creates `<handoff-root>/<ws-slug>/<task>/`
+(mode 700) with `README.md` (targets, rules, decisions, lane table) and lane
+dirs; default `/var/tmp/fefo/<ws-slug>/<task>`. Each lane writes `report.md`,
+then an empty
 `DONE`; `fefo handoff <task> --status` shows which lanes are done. Resume
 stopped subagents by session id.
 
@@ -181,7 +186,7 @@ nothing marked `claude=off`. Basic support: no OpenCode model pinning; subagents
 
 ## Challenge kit
 
-`challenge-kit/` is the method made concrete: a runnable agent in about 1,858
+`challenge-kit/` is the method made concrete: a runnable agent in about 1,957
 lines of standard-library Python, built to survive a timed build and
 the review that follows. One rule shapes it — **the model describes, the code
 decides** — so the policy is testable without a model, a tainted input can
@@ -191,7 +196,7 @@ never trigger a notification, and every decision names the rule that fired.
 cd challenge-kit
 make demo    # 12 cases, offline, from saved answers
 make eval    # accuracy, false notify, determinism, gate
-make test    # 56 tests
+make test    # 62 tests
 ```
 
 It is the reference implementation of the method in `templates/AGENTS.md`:

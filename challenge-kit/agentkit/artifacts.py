@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
-from .contracts import ContractError, Decision
+from .contracts import ACTIONS, ContractError, Decision
 from .evals import Report
 from .pipeline import RunResult
 
@@ -142,7 +142,7 @@ def _table(headers: Sequence[str], rows: Sequence[Sequence[object]]) -> str:
 
 
 def _confusion(report: Report) -> str:
-    actions = ("notify", "digest", "mute")
+    actions = ACTIONS
     rows = []
     for expected in actions:
         counts = Counter(row.got for row in report.rows if row.expected == expected)

@@ -15,8 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Sequence, TextIO
 
-from .contracts import Decision, Item
-from .llm import GuardedDescriber, Observation
+from .contracts import ACTIONS, Decision, Item, Observation
+from .llm import GuardedDescriber
 from .policy import DEFAULT, Policy, decide
 
 
@@ -58,7 +58,7 @@ def run(
         observations.append(obs)
         decisions.append(decision)
         if trace is not None:
-            trace.decision(decision, obs)
+            trace.decision(decision, obs, item)
 
     if trace is not None:
         trace.summary(decisions, items=len(decisions))
@@ -106,10 +106,12 @@ class Trace:
         elif self._stream is not None:
             self._stream.write(text + "\n")
 
-    def decision(self, decision: Decision, obs: Observation) -> None:
+    def decision(self, decision: Decision, obs: Observation, item: Item) -> None:
+        # item_ts lives only in the trace: output.csv keeps its frozen schema.
         self.emit(
             "decision",
             **decision.as_dict(),
+            item_ts=item.ts,
             model_source=obs.source,
             taint_reasons=list(obs.taint_reasons),
             tokens=obs.tokens,
@@ -118,7 +120,7 @@ class Trace:
         )
 
     def summary(self, decisions: list[Decision], *, items: int) -> None:
-        counts = {action: 0 for action in ("notify", "digest", "mute")}
+        counts = {action: 0 for action in ACTIONS}
         for decision in decisions:
             counts[decision.action] = counts.get(decision.action, 0) + 1
         self.emit("summary", items=items, decisions=len(decisions), **counts)

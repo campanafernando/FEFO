@@ -4,8 +4,8 @@
 #   ./scaffold.sh ../my-challenge
 #
 # Copies the code, the cases, the prompt and the Makefile, writes a judge-facing
-# README skeleton, and initialises git. Nothing is installed and nothing is
-# downloaded: the result runs with `make demo`.
+# README skeleton and a CI workflow, and initialises git. Nothing is installed
+# and nothing is downloaded: the result runs with `make demo`.
 set -eu
 
 dest=${1:-}
@@ -29,12 +29,15 @@ done
 rm -rf "$dest/agentkit/__pycache__" "$dest/tests/__pycache__" "$dest/out"
 cp "$src/templates/challenge-README.md" "$dest/README.md"
 cp "$src/docs/ADR.md" "$dest/DECISIONS.md"
+mkdir -p "$dest/.github/workflows"
+cp "$src/templates/ci.yml" "$dest/.github/workflows/ci.yml"
 
 if [ ! -d "$dest/.git" ]; then
   git -C "$dest" init -q 2>/dev/null || true
 fi
 
-printf 'scaffolded %s\n\n' "$dest"
+printf 'scaffolded %s\n' "$dest"
+printf 'CI is already configured in .github/workflows/ci.yml\n\n'
 printf 'next:\n'
 printf '  1. replace cases/*.jsonl with the challenge inputs\n'
 printf '  2. rewrite policy.decide() and the Signal fields\n'

@@ -172,7 +172,7 @@ Minimal change:
 
 ### 5. Adopt automation/session ergonomics (P2, S)
 
-- Add `fefo refresh --now` (or a doctor hint) that runs the `fefo-refresh` automation on demand. Desktop exposes **Run now** in 2.4.5 and the SDK adds `client.experimental.automation.run`; confirm the equivalent `opencode api` operation ID against the running server before wiring it, because that CLI spelling was not verified here.
+- Add `fefo refresh --now` (not implemented — or a doctor hint) that runs the `fefo-refresh` automation on demand. Desktop exposes **Run now** in 2.4.5 and the SDK adds `client.experimental.automation.run`; confirm the equivalent `opencode api` operation ID against the running server before wiring it, because that CLI spelling was not verified here.
 - Mention `opencode machine update` in the remote-worker/automation docs; it is additive and does not change local workflows.
 - Use 2.4.4+ session deep links (`opencode://session/<id>`) in handoff/status output where a clickable link is useful.
 - Keep `experimental.automation.list` as the status source; no breaking change is documented.

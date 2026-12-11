@@ -37,6 +37,7 @@ FEFO source                         generated workspace
 | `lib/agents.zsh` | copies the default agent set |
 | `templates/AGENTS.md` | root-instructions template with `@@X@@` placeholders |
 | `templates/know-graph.html` | viewer template; the graph JSON replaces `/*@@GRAPH@@*/` |
+| `challenge-kit/` | reference agent + eval harness, not loaded by the CLI |
 
 ## File ownership
 

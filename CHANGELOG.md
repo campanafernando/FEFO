@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Add `challenge-kit/`: a runnable agent in about 1,858 lines of standard-library
+- Add `challenge-kit/`: a runnable agent in about 1,957 lines of standard-library
   Python, the method in `templates/AGENTS.md` made concrete. One rule — the model
   describes, the code decides. Ships a typed `Signal` contract with a citation
   check, a deterministic ordered policy, taint detection that caps a tainted item
@@ -21,7 +21,7 @@
   `docs/hackerrank-orchestrate.md`); the `challenge-kit` block no longer splits
   the 24-hour table; the OpenCode minimum is 2.4.5 everywhere; the counts in
   `README.md`, `challenge-kit/docs/ADR.md` and `defence.md` are the real ones
-  (56 tests, 1,858 lines); `challenge-kit/scaffold.sh` is executable; the kit's
+  (62 tests, 1,957 lines); `challenge-kit/scaffold.sh` is executable; the kit's
   determinism check compares every decision field, not only the action, and the
   text says that instead of "byte-identical"; the usage report says "describer
   calls" rather than counting replay as a model call; the heuristic describer
@@ -103,7 +103,7 @@
   per-repo `free=`, wave rules (≤3 lanes per free model, ≥2 free models),
   ladder ending at the configured `fallback` (`auto` = own model).
 - Federation layer: `share/fefo.zsh` exports
-  `OPENCODE_CONFIG=<ws>/.fefo/federation.json` from the workspace pointer;
+  `OPENCODE_CONFIG=<ws>/.fefo/federation.json` from the workspace registry;
   `.fefo/FEDERATION.md` carries the workspace knowledge base, the repo's own
   `AGENTS.md` wins.
 - Installer: one-liner tarball install keeps `~/.config/fefo`; `--update`

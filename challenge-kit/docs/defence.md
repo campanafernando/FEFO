@@ -12,7 +12,7 @@ build"; it is testing whether you understand it. Answer in that order:
 > notify, go to a digest, or be muted.
 >
 > The design rule is one sentence: **the model describes, the code decides.** The
-> model returns a category, a sentiment, whether the message addresses the user,
+> model returns a category, whether the message addresses the user,
 > a confidence, and the spans it is quoting. It never returns an action. An
 > ordered, deterministic policy maps that signal to a decision.
 >
@@ -34,7 +34,7 @@ Run in this order. Say one sentence before each command, not after.
 ```sh
 make demo     # 12 cases, decision and rule per line
 make eval     # accuracy, false notify, determinism, gate
-make test     # 56 tests
+make test     # 62 tests
 ```
 
 > "`demo` is replay: saved answers, no key, no network. `eval` is the
@@ -146,7 +146,7 @@ benefits.
 > "The thing I would want you to take from this is the shape, not the domain.
 > Every timed build has the same four failure points — no boundary, no
 > determinism, no guard, no evidence — and this repository is one answer to all
-> four in about 1,858 lines. The domain file is the only thing that
+> four in about 1,957 lines. The domain file is the only thing that
 > changes."
 
 Then ask one question:
@@ -162,11 +162,11 @@ fix before the next round.
 
 Six, and no more. Each slide is one sentence out loud.
 
-1. **Cover** — "The model describes. The code decides." · 1,858 lines, no dependencies.
+1. **Cover** — "The model describes. The code decides." · 1,957 lines, no dependencies.
 2. **Five ways a 24-hour build dies** — no boundary, no determinism, no guard, no evals, no trace.
 3. **The thesis** — the diagram: describer → `Signal` → policy → `Decision`.
 4. **Three mechanisms you can check** — citation check, taint cap, replay fixtures; one file each.
-5. **Evidence** — 12/12, zero false notify, identical twice, 56 tests; 6-case holdout.
+5. **Evidence** — 12/12, zero false notify, identical twice, 62 tests; 6-case holdout.
 6. **Limits** — twelve cases are not a distribution; thresholds set by hand; one step per item.
 
 Do not put on a slide: a demo GIF (not a scored artifact), a metric you cannot

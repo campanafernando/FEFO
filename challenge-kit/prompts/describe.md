@@ -13,7 +13,6 @@ Message:
 Answer with a single JSON object with exactly these keys:
 
 - "category": one of "urgent", "personal", "work", "promo", "spam", "unknown"
-- "sentiment": one of "positive", "neutral", "negative", "unknown"
 - "mentions_user": true only if the text addresses the recipient directly
 - "confidence": a number from 0 to 1
 - "evidence": a list of short spans copied verbatim from the message

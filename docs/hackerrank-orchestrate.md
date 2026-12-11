@@ -50,7 +50,6 @@ challenge rules and submission deadline visible.
 | 1:30–2:30 | Write the brief and lane map | Fill the four-part start prompt from `docs/workflow.md`: context, objective, rules, inputs. Decide owned files per lane. |
 | 2:30–3:00 | Create the handoff | `fefo handoff <task> <lane>...`; fill the handoff `README.md`; write `CONTRACT.md` for each implementation lane. |
 | 3:00–14:00 | Build in waves | Launch independent lanes together, refresh vaults when refs move, read reports, run checks, keep decisions in the handoff `README.md`. |
-
 | 14:00–18:00 | Integrate and verify | Merge in the integration lane, run the full suite, inspect the diff, exercise the demo path. |
 | 18:00–21:00 | Prepare the demo | Rehearse the terminal flow, capture a fallback recording, write the one-sentence pitch and the tradeoff list. |
 | 21:00–23:00 | Harden and buffer | Fix only demo-critical issues; rerun `fefo doctor`; freeze the submission. |
@@ -419,7 +418,8 @@ Evidence: `docs/workflow.md` ("Verification").
 ### "Why a graph instead of semantic search?"
 
 The graph is local, deterministic and serverless, and it works from a tracked
-commit. `fefo graph --query` is documented at roughly 0.2 s on 50k records, and
+commit. `fefo graph --query` measured <0.3 s on 30k lines / 4 MB
+(`tests/graph.zsh`; 50k records were not benchmarked), and
 the viewer is a `file://` page with no network. Semantic search is on the
 roadmap, not shipped. Choosing the simpler index first kept the 24-hour build
 debuggable.

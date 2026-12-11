@@ -128,7 +128,8 @@ it once when missing), matches the term case-insensitively as a fixed string on
 label, then path, and ranks exact label › label prefix › label substring › path
 substring; ties by kind: symbol, model, route, module, contract, note, repo,
 commit, workspace. It prints up to 20 lines `kind<TAB>label<TAB>path:line`.
-Target ~0.2 s.
+Measured <0.3 s on 30k lines / 4 MB (`tests/graph.zsh`); 50k records were not
+benchmarked.
 
 `fefo graph [--out FILE]` writes the HTML with the graph inlined and opens it from `file://`: `open` on
 macOS, `xdg-open` on Linux, `wslview` or `cmd.exe start` on WSL. There is no local server and no port.
