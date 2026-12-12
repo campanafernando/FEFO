@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+- 2026-12-12 — Graph query flags and stats: `fefo graph --query` gains
+  `--limit N` (default 20), repeatable `--kind K`, `--layer business|code`,
+  `--repo SLUG`, `--explain` (per-hit tier/kind_order/match), `--full`
+  (`id kind layer label path line`) and `--json`; new `fefo graph --stats
+  [--json]` prints counts by kind/layer/repo plus `generated` and stamp refs.
+  A query warns `! graph stale — run: fefo vault --changed` when newer sources
+  exist (no rebuild); the vault build lists unresolved `about` targets; repo
+  nodes are now always layer `business`.
+
+- 2026-12-12 — Thin `fefo` MCP server: `bin/fefo-mcp` is a stdio wrapper over
+  `bin/fefo` and the generated graph files (`graph.json`/`graph.tsv`), with no
+  rebuild or writes. Five read-only tools: `graph_query`, `graph_node`,
+  `graph_neighbors`, `vault_status`, `handoff_status`. Manifest flag `fefo-mcp`
+  (default off; see `.fefo/workspace.example.zsh`); when on, `fefo sync` wires
+  the server into the workspace OpenCode/federation config via the
+  `templates/fefo-mcp` shim.
+
+- 2026-12-12 — `graph_neighbors` fix: the edge scan is now a single awk pass
+  over `graph.json` instead of the old zsh char-by-char scanner, which hung on
+  the real graph; edge chunks containing a backslash are skipped as
+  unparseable rather than guessed.
+
+- 2026-12-12 — Vault imports guard: source lines longer than 8192 characters
+  (e.g. minified files) are skipped in the imports parse, so oversized lines
+  no longer stall the build; normal import edges are unaffected.
+
+- 2026-12-12 — Docs: `README.md` and `docs/` (`architecture`, `context`,
+  `roadmap`, `workflow`) trimmed and de-duplicated after the graph flags and
+  the MCP landed, so the docs match the current commands.
+
 - Add `challenge-kit/`: a runnable agent in about 1,957 lines of standard-library
   Python, the method in `templates/AGENTS.md` made concrete. One rule — the model
   describes, the code decides. Ships a typed `Signal` contract with a citation
