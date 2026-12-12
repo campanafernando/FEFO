@@ -401,47 +401,50 @@ _mcp_tool_graph_neighbors() {
     _mcp_tool_error "graph missing — rode fefo vault --changed"; return 0
   fi
   _mcp_load_tsv_map
-  local content="" seg=""
-  content=$(<"$_WS/docs/vault/graph.json") || { _mcp_tool_error "graph missing — rode fefo vault --changed"; return 0; }
-  if [[ $content == *'"edges":['* ]]; then seg=${content#*'"edges":['}; else seg=""; fi
-  local neigh="" truncated=false matched=0
-  local es="" et="" ek="" ekey="" rel="" cid="" cnode=null edgeok=1
-  _S=$seg; _N=${#_S}; _I=1; _MP_ERR=0
-  _mcp_ws
-  while (( _I <= _N )); do
-    local firstch=${_S[_I]:-}
-    [[ $firstch == ']' ]] && break
-    if [[ $firstch == ',' ]]; then (( _I++ )); _mcp_ws; continue; fi
-    [[ $firstch == '{' ]] || break
-    (( _I++ )); es=""; et=""; ek=""; edgeok=1
-    while (( _I <= _N )); do
-      _mcp_ws
-      if [[ ${_S[_I]:-} == '}' ]]; then (( _I++ )); break; fi
-      _mcp_parse_string || { edgeok=0; break; }
-      ekey=$_DEC
-      _mcp_ws; [[ ${_S[_I]:-} == ':' ]] || { edgeok=0; break; }; (( _I++ )); _mcp_ws
-      _mcp_parse_string || { edgeok=0; break; }
-      case $ekey in s) es=$_DEC ;; t) et=$_DEC ;; kind) ek=$_DEC ;; esac
-      _mcp_ws
-      [[ ${_S[_I]:-} == ',' ]] && (( _I++ ))
-    done
-    (( edgeok )) || break
-    [[ -n $es && -n $et ]] || continue
-    if [[ $es == "$id" ]]; then rel=out; cid=$et;
-    elif [[ $et == "$id" ]]; then rel=in; cid=$es;
-    else continue; fi
-    [[ $direction == both || $direction == "$rel" ]] || continue
-    [[ -z $ekind || $ek == "$ekind" ]] || continue
+  # Edges extraction: one awk pass over graph.json (the old zsh char-by-char
+  # scanner over the edges segment hung on the real graph). The builder
+  # writes s/t/kind as plain ids (slug/path#name + kind constant) with no
+  # escapes, so each "},{"-separated chunk is read by key search; a chunk
+  # containing a backslash (escaped quote/backslash in a value) is skipped as
+  # unparseable instead of being guessed. Prints at most lim+1 TSV lines
+  # (rel, edge_kind, counterpart id); the extra line signals truncation here.
+  local neigh="" truncated=false matched=0 elines="" eline="" rel="" eek="" cid="" erest="" cnode=null rj="" ej="" ij=""
+  local -a nf=()
+  elines=$(_MCP_NID="$id" _MCP_NDIR="$direction" _MCP_NEK="$ekind" _MCP_NLIM=$((lim + 1)) awk '
+    BEGIN { id = ENVIRON["_MCP_NID"]; dir = ENVIRON["_MCP_NDIR"]; ekf = ENVIRON["_MCP_NEK"]; lim = ENVIRON["_MCP_NLIM"] + 0 }
+    { buf = buf $0 }
+    END {
+      p = index(buf, "\"edges\":[")
+      if (!p) exit 0
+      n = split(substr(buf, p + 9), parts, "},{")
+      c = 0
+      for (i = 1; i <= n; i++) {
+        ch = parts[i]
+        if (index(ch, "\\")) continue
+        s = ""; t = ""; k = ""
+        q = index(ch, "\"s\":\"");    if (q) { v = substr(ch, q + 5); e = index(v, "\""); if (e > 1) s = substr(v, 1, e - 1) }
+        q = index(ch, "\"t\":\"");    if (q) { v = substr(ch, q + 5); e = index(v, "\""); if (e > 1) t = substr(v, 1, e - 1) }
+        q = index(ch, "\"kind\":\""); if (q) { v = substr(ch, q + 8); e = index(v, "\""); if (e > 1) k = substr(v, 1, e - 1) }
+        if (!length(s) || !length(t)) continue
+        if (s == id) { rel = "out"; cid = t } else if (t == id) { rel = "in"; cid = s } else continue
+        if (dir != "both" && dir != rel) continue
+        if (ekf != "" && ekf != k) continue
+        print rel "\t" k "\t" cid
+        if (++c >= lim) break
+      }
+    }' "$_WS/docs/vault/graph.json" 2>/dev/null) || { _mcp_tool_error "graph missing — rode fefo vault --changed"; return 0; }
+  for eline in "${(@f)elines}"; do
+    [[ -n $eline ]] || continue
+    rel=${eline%%$'\t'*}; erest=${eline#*$'\t'}; eek=${erest%%$'\t'*}; cid=${erest#*$'\t'}
     (( matched++ ))
     if (( matched > lim )); then truncated=true; break; fi
     cnode=null
     if (( ${+_NM[$cid]} )); then
-      local -a nf=("${(@ps:\t:)_NM[$cid]}")
+      nf=("${(@ps:\t:)_NM[$cid]}")
       _mcp_node_json "${nf[1]:-}" "${nf[2]:-}" "${nf[3]:-}" "${nf[4]:-}" "${nf[5]:-}"
       cnode=$REPLY
     fi
-    local rj ej ij
-    rj=$(_fefo_json "$rel"); ej=$(_fefo_json "$ek"); ij=$(_fefo_json "$cid")
+    rj=$(_fefo_json "$rel"); ej=$(_fefo_json "$eek"); ij=$(_fefo_json "$cid")
     [[ -n $neigh ]] && neigh+=','
     neigh+="{\"rel\":$rj,\"edge_kind\":$ej,\"id\":$ij,\"node\":$cnode}"
   done
