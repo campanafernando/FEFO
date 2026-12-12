@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- 2026-12-12 — Federation resolution parity: `share/fefo.sh` (bash/sh)
+  resolves the workspace registry-first (longest-prefix match) before the
+  ancestor walk, matching `share/fefo.zsh`; preset
+  `OPENCODE_CONFIG`+`FEFO_WORKSPACE` pairs are still never overwritten.
+
+- 2026-12-12 — `graph_neighbors` edge scan is now a portable literal scan
+  (index/substr loop in awk) instead of a regex `split` on `"},{ "`; a
+  regression test exercises it under busybox awk when that binary exists.
+
+- 2026-12-12 — Graph query no longer double-scans: the awk matcher reads
+  grep's stdout directly instead of re-reading the whole TSV; output and
+  ranking are unchanged, and a no-match query still exits 0 empty under
+  `pipe_fail`.
+
+- 2026-12-12 — Federation enforcement for the MCP: `fefo doctor` now warns
+  when the `fefo` server or the prefer-MCP instruction line is missing from
+  the resolved config while `fefo-mcp` is on, and generated instructions
+  prefer the `fefo_*` tools when present (CLI remains the fallback).
+
 - 2026-12-12 — Fixed: the `templates/fefo-mcp` shim now also exports
   `FEFO_ROOT` (in addition to `FEFO_WORKSPACE`), so a session started in a
   child repo nested under another fefo workspace resolves the shim's own
