@@ -3,6 +3,7 @@ emulate -L zsh
 setopt local_options
 root=${0:A:h:h:h}
 export FEFO_WORKSPACE=$root
+export FEFO_ROOT=$root
 if [[ -n ${FEFO_HOME:-} && -x $FEFO_HOME/bin/fefo-mcp ]]; then
   exec "$FEFO_HOME/bin/fefo-mcp"
 fi

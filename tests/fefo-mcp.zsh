@@ -126,6 +126,32 @@ printf 'fefo 2\nworkspace Empty\nrepo web ../repos/web role=service stack=generi
 txt=$(mcp_call '{"id":"note:test:target.md"}' "$EMPTY")
 t 'missing graph isError (gate preserved)' 'has "$txt" "\"isError\":true" && has "$txt" "graph missing"'
 
+# ---------- shim resolves the inner workspace from a child under an outer ws ----------
+# Regression: a session cwd inside a child repo nested under ANOTHER fefo
+# workspace (outer). The shim must export FEFO_ROOT (highest priority in
+# _fefo_root) so the server resolves the shim's own workspace (inner), not
+# the outer one the cwd walk-up finds first.
+OUTER=$tmp/outerws
+INNER=$OUTER/innerws
+CHILD=$OUTER/childrepo
+mkdir -p "$OUTER/.fefo" "$OUTER/docs/vault" "$INNER/.fefo" "$INNER/docs/vault" \
+  "$INNER/.opencode/bin" "$OUTER/repos/web" "$CHILD"
+OUTER=${OUTER:A}; INNER=${INNER:A}; CHILD=${CHILD:A}
+printf 'fefo 2\nworkspace OuterWs\nrepo web ../repos/web role=service stack=generic vault=on\n' > "$OUTER/.fefo/workspace.zsh"
+printf 'fefo 2\nworkspace InnerWs\nrepo web ../repos/web role=service stack=generic vault=on\n' > "$INNER/.fefo/workspace.zsh"
+printf 'note\tOuter\tdocs/vault/outer.md:1\tnote:outer:outer.md\tbusiness\n' > "$OUTER/docs/vault/graph.tsv"
+printf 'note\tInn\tdocs/vault/inner.md:1\tnote:inner:inner.md\tbusiness\n' > "$INNER/docs/vault/graph.tsv"
+printf '{"generated":"2026-03-03T00:00:00Z","workspace":"OuterWs","refs":{},"nodes":[],"edges":[]}\n' > "$OUTER/docs/vault/graph.json"
+printf '{"generated":"2026-02-02T00:00:00Z","workspace":"InnerWs","refs":{"web":"main@abc1234"},"nodes":[],"edges":[]}\n' > "$INNER/docs/vault/graph.json"
+cp "$ROOT/templates/fefo-mcp" "$INNER/.opencode/bin/fefo-mcp"
+chmod +x "$INNER/.opencode/bin/fefo-mcp"
+resp=$(printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vault_status","arguments":{"repo":"web"}}}' \
+  | (cd "$CHILD" && unset FEFO_ROOT && "$INNER/.opencode/bin/fefo-mcp") | sed 's/\\"/"/g; s/\\\\/\\/g')
+t 'shim from child under outer ws resolves inner root (FEFO_ROOT)' 'has "$resp" "\"root\":\"$INNER\""'
+t 'shim from child under outer ws resolves inner graph generated' 'has "$resp" "\"generated\":\"2026-02-02T00:00:00Z\"" && ! has "$resp" "2026-03-03"'
+
 print -r -- "== RESULT: PASS=$PASS FAIL=$FAIL"
 (( FAIL == 0 )) || exit 1
 exit 0

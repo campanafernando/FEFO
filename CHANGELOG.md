@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- 2026-12-12 — Fixed: the `templates/fefo-mcp` shim now also exports
+  `FEFO_ROOT` (in addition to `FEFO_WORKSPACE`), so a session started in a
+  child repo nested under another fefo workspace resolves the shim's own
+  (inner) workspace instead of the outer one found by the cwd walk-up.
+
 - 2026-12-12 — Graph query flags and stats: `fefo graph --query` gains
   `--limit N` (default 20), repeatable `--kind K`, `--layer business|code`,
   `--repo SLUG`, `--explain` (per-hit tier/kind_order/match), `--full`
