@@ -138,6 +138,12 @@ Query and viewer warn on stderr (`! graph stale …`) when a business note or
 a vault `.stamp` is newer than the graph file; the build lists up to 20
 unresolved `about` targets on stderr.
 
+The same surface is exposed to agents by the opt-in thin `fefo` MCP
+(`fefo-mcp on`, default off): `graph_query`/`graph_node`/`graph_neighbors`
+plus `vault_status`/`handoff_status`, read-only over these files — contract in
+[architecture.md](architecture.md) (Manifest DSL); the CLI above is the
+fallback when the MCP is absent.
+
 `fefo graph [--out FILE]` writes the HTML with the graph inlined and opens it from `file://`: `open` on
 macOS, `xdg-open` on Linux, `wslview` or `cmd.exe start` on WSL. There is no local server and no port.
 `--out FILE` writes without opening; `FEFO_NO_OPEN=1` does the same (tests/CI).
@@ -159,10 +165,8 @@ session` means only the session-start step, `off` no refresh block.
 
 ## Session flow
 
-1. `fefo vault --changed`.
-2. `fefo graph --query <symbol|module|route|note>` → kind, label, `path:line`.
-3. Open the repo's `00-INDEX.md`, follow the module note, use its `path:line`.
-4. Verify usages with `git -C <repo> grep -n` only inside the listed files;
-   never grep a whole repo before reading its index.
-5. Read `docs/vault/00-INDEX.md` for decisions, rules and past incidents;
-   record new business facts as notes with `type:` and `about:`.
+`fefo vault --changed` → `fefo graph --query <term>` → open the note or
+`path:line` → scoped `git grep` inside the files named (never a whole-repo
+grep first). Decisions and incidents: `docs/vault/00-INDEX.md`; record new
+business facts as notes with `type:` and `about:`. Canonical steps:
+[workflow.md](workflow.md) (Session start).

@@ -43,7 +43,7 @@ and the user authorized it.
 ## Handoff layout
 
 ```
-<handoff-root>/<task>/
+<handoff-root>/<ws-slug>/<task>/
 ├── README.md        targets, rules, decisions, lane table, status
 ├── <lane>/CONTRACT.md
 ├── <lane>/report.md
@@ -127,12 +127,10 @@ deploy and verify the backup by full restore plus count comparison.
 ## Long sessions
 
 - Keep decisions and status in the handoff `README.md`.
-- Start with `fefo vault --changed`; the `fefo-refresh` automation keeps the
-  code vaults and the graph following moved refs while you work.
-- Create that automation once per workspace from the generated method block:
-  name `fefo-refresh`, every `<refresh>`, shell `"<abs fefo>" vault --fetch
-  --changed`, run in the workspace; the user approves it in OpenCode Desktop →
-  Automations.
+- Start with `fefo vault --changed`; create the `fefo-refresh` automation
+  once per workspace from the generated method block (the user approves it in
+  OpenCode Desktop → Automations). Mechanics: [context.md](context.md)
+  (Refresh).
 - Use worktrees under a stable path, never the main checkout when it has
   uncommitted owner work.
 - Run ponytail-review on integrated diffs before deploy.

@@ -33,7 +33,7 @@ FEFO source                         generated workspace
 | `lib/scan.zsh` | nested root scan, repo activity, stack/role/command detection |
 | `lib/gen.zsh` | generators for opencode.json, AGENTS.md, federation files, vault index, ignore lines |
 | `lib/vault.zsh` | `fefo vault`: tracked ref, code vaults, `graph.tsv` records |
-| `lib/graph.zsh` | graph build, `fefo graph --query`, viewer |
+| `lib/graph.zsh` | graph build, `fefo graph --query/--stats`, viewer |
 | `lib/cmd.zsh` | `init`, `update`, `doctor`, `sync`, `handoff` |
 | `lib/agents.zsh` | copies the default agent set |
 | `templates/AGENTS.md` | root-instructions template with `@@X@@` placeholders |
@@ -168,23 +168,20 @@ federation layer should be started with `opencode --standalone`.
 
 ## Code layer
 
-`fefo vault` resolves a ref per repo (`ref=` → `origin/<ref>`, else the local
-branch → `origin/develop` → `origin/HEAD` → `origin/main` → `origin/master` →
-`HEAD`), then reads that `<sha>` with `git ls-tree`, `git archive | tar -x`
-into a temp dir, `git grep <sha>` and `git log <sha>`. It never checks out and
-never writes inside the repo. A lock dir `<ws>/.fefo/.vault.lock` keeps
-concurrent runs apart: younger than 30 minutes → `fefo: vault busy`, exit 0.
-`--fetch` updates remote refs first (failure warns and continues with local
-refs); `--changed` skips a repo whose `.stamp` equals the current
-`<ref> <sha>`.
+`fefo vault` resolves a ref per repo (chain in [context.md](context.md)) and
+reads that `<sha>` with `git ls-tree`, `git archive | tar -x` into a temp dir,
+`git grep <sha>` and `git log <sha>`. It never checks out and never writes
+inside the repo. A lock dir `<ws>/.fefo/.vault.lock` keeps concurrent runs
+apart: younger than 30 minutes → `fefo: vault busy`, exit 0. `--fetch` updates
+remote refs first (failure warns and continues with local refs); `--changed`
+skips a repo whose `.stamp` equals the current `<ref> <sha>`.
 
 ## Session start
 
-1. Fetch the repos you will touch (`git -C <repo> fetch --quiet`).
-2. `fefo vault --changed` — refresh moved code vaults and the graph (instant
-   when nothing moved).
-3. `fefo graph --query <term>` → open the note or `path:line` → scoped
-   `git grep` inside the files the answer named.
+Fetch the repos touched, then `fefo vault --changed` → `fefo graph --query`
+→ open the note or `path:line` → scoped `git grep`. Full flow:
+[workflow.md](workflow.md) (Session start) and [context.md](context.md)
+(Session flow).
 
 ## Design decisions
 
