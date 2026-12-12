@@ -119,6 +119,27 @@ t 'unknown id: empty neighbors, not truncated' 'has "$txt" "\"neighbors\":[]" &&
 txt=$(mcp_call '{"id":"note:test:target.md","direction":"sideways"}')
 t 'bad direction is a tool error' 'has "$txt" "\"isError\":true"'
 
+# ---------- D6: busybox caveat — literal separator, never a regex split ----------
+# A lone "{" is an interval construct in POSIX ERE (undefined outside a valid
+# interval expression), so busybox awk may reject or misread split(..., "},{").
+# The neighbors extractor must find "},{" as a literal string via index()/
+# substr(). Guard the source so the regex form cannot regress on a mawk-only
+# machine; the cases above already exercise the literal path end to end.
+mfcsrc=$(<"$ROOT/bin/fefo-mcp")
+t 'neighbors awk: literal index() separator search' 'has "$mfcsrc" "index(rest, \"},{\")"'
+t 'neighbors awk: no regex split on separator' '! has "$mfcsrc" "split(substr(buf, p + 9), parts, \"},{\")"'
+
+# When busybox is present, the same neighbors request must answer identically
+# under `busybox awk` (PATH shim named awk in front of the server).
+if command -v busybox >/dev/null 2>&1; then
+  mkdir -p "$tmp/bb-bin"
+  print -r -- '#!/bin/sh' 'exec busybox awk "$@"' > "$tmp/bb-bin/awk"
+  chmod +x "$tmp/bb-bin/awk"
+  bbresp=$(print -r -- '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"graph_neighbors","arguments":{"id":"note:test:target.md","direction":"both","limit":10}}}' | (cd "$WS" && PATH="$tmp/bb-bin:$PATH" FEFO_WORKSPACE="$WS" "$MCP") | sed 's/\\"/"/g; s/\\\\/\\/g')
+  exp_bb=$'out/links/note:test:out1.md\nin/contains/note:test:in-contains.md\nout/about/note:test:ghost.md\nin/links/note:test:in1.md\nout/contains/note:test:out2.md'
+  t 'busybox awk: neighbors match mawk order/content' '[[ $(seq_of "$bbresp") == "$exp_bb" ]] && has "$bbresp" "\"truncated\":false"'
+fi
+
 # ---------- gates ----------
 EMPTY=$tmp/emptyws
 mkdir -p "$EMPTY/.fefo" "$EMPTY/docs/vault"
