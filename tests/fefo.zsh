@@ -527,6 +527,32 @@ zenv=$( ( unset OPENCODE_CONFIG FEFO_WORKSPACE
   zsh -c 'source "$1/share/fefo.zsh"; cd "$2"; export FEFO_WORKSPACE="$3"; _fefo_federation; print -r -- "${FEFO_WORKSPACE:-none}"' _ "$FEFO_ROOT" "$plain" "$wsA" ) )
 t "zsh hook env fallback" '[[ $zenv == "$wsA" ]]'
 
+# registry-first (share/fefo.sh): same fixture, bash + sh parity with fefo.zsh
+breg=$( ( unset OPENCODE_CONFIG FEFO_WORKSPACE; cd "$wsO/app"
+  bash -c 'source "$1/share/fefo.sh"; printf "%s\n" "${FEFO_WORKSPACE:-none}"' _ "$FEFO_ROOT" ) )
+t "bash hook registry beats ancestor" '[[ $breg == "$wsI" ]]'
+bouter=$( ( unset OPENCODE_CONFIG FEFO_WORKSPACE; cd "$wsO"
+  bash -c 'source "$1/share/fefo.sh"; printf "%s\n" "${FEFO_WORKSPACE:-none}"' _ "$FEFO_ROOT" ) )
+t "bash hook registry outer" '[[ $bouter == "$wsO" ]]'
+bp=$( ( unset OPENCODE_CONFIG FEFO_WORKSPACE; cd "$wsP"
+  bash -c 'source "$1/share/fefo.sh"; printf "%s\n" "${FEFO_WORKSPACE:-none}"' _ "$FEFO_ROOT" ) )
+t "bash hook ancestor fallback" '[[ $bp == "$wsP" ]]'
+benv=$( ( unset OPENCODE_CONFIG FEFO_WORKSPACE; cd "$plain"
+  bash -c 'source "$1/share/fefo.sh"; export FEFO_WORKSPACE="$2"; _fefo_federation; printf "%s\n" "${FEFO_WORKSPACE:-none}"' _ "$FEFO_ROOT" "$wsA" ) )
+t "bash hook env fallback" '[[ $benv == "$wsA" ]]'
+sreg=$( ( unset OPENCODE_CONFIG FEFO_WORKSPACE; cd "$wsO/app"
+  sh -c '. "$1/share/fefo.sh"; printf "%s\n" "${FEFO_WORKSPACE:-none}"' _ "$FEFO_ROOT" ) )
+t "sh hook registry beats ancestor" '[[ $sreg == "$wsI" ]]'
+souter=$( ( unset OPENCODE_CONFIG FEFO_WORKSPACE; cd "$wsO"
+  sh -c '. "$1/share/fefo.sh"; printf "%s\n" "${FEFO_WORKSPACE:-none}"' _ "$FEFO_ROOT" ) )
+t "sh hook registry outer" '[[ $souter == "$wsO" ]]'
+sp=$( ( unset OPENCODE_CONFIG FEFO_WORKSPACE; cd "$wsP"
+  sh -c '. "$1/share/fefo.sh"; printf "%s\n" "${FEFO_WORKSPACE:-none}"' _ "$FEFO_ROOT" ) )
+t "sh hook ancestor fallback" '[[ $sp == "$wsP" ]]'
+senv=$( ( unset OPENCODE_CONFIG FEFO_WORKSPACE; cd "$plain"
+  sh -c '. "$1/share/fefo.sh"; export FEFO_WORKSPACE="$2"; _fefo_federation; printf "%s\n" "${FEFO_WORKSPACE:-none}"' _ "$FEFO_ROOT" "$wsA" ) )
+t "sh hook env fallback" '[[ $senv == "$wsA" ]]'
+
 # doctor fefo-mcp wiring (lib/cmd.zsh): on checks server + prefer-MCP line
 wsM=$tmp/fed/M/ws; newws "$wsM"; mkrepo "$wsM/api" docs
 cd "$wsM"; t "fed mcp init" 'fefo init --yes >/dev/null 2>&1'
