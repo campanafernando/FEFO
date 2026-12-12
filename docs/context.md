@@ -110,8 +110,7 @@ same repo, then in any repo. Self links are skipped.
 
 `_fefo_graph_build` writes `docs/vault/graph.json` and `docs/vault/graph.tsv`
 from every `*-vault/graph.tsv` and every business note. It adds
-`ws:<wsslug>`, `repo:<slug>` (layer business when the repo is an orchestrator or
-has its own business notes and no parent, else code), `note:` nodes, and the
+`ws:<wsslug>`, `repo:<slug>` (layer business for every repo), `note:` nodes, and the
 edges `contains` (ws→root repo, parent→app repo, repo→note), `links`
 (note→note) and `about` (note→code). `refs` in the JSON come from each vault's
 `.stamp` (`<ref>@<sha7>`); the tsv columns are in Records above.
@@ -129,7 +128,15 @@ label, then path, and ranks exact label › label prefix › label substring ›
 substring; ties by kind: symbol, model, route, module, contract, note, repo,
 commit, workspace. It prints up to 20 lines `kind<TAB>label<TAB>path:line`.
 Measured <0.3 s on 30k lines / 4 MB (`tests/graph.zsh`); 50k records were not
-benchmarked.
+benchmarked. Opt-in query flags (defaults unchanged): `--limit N` (N≥1,
+default 20), repeatable `--kind K`, `--layer business|code`, `--repo <slug>`
+(second id field), `--explain` (extra tier/kind_order/match columns),
+`--full` (TSV `id kind layer label path line`, path split at the last `:`),
+`--json` (same fields as NDJSON objects, `line` numeric). `graph --stats
+[--json]` prints kind/layer/repo counts plus `generated` and stamp refs.
+Query and viewer warn on stderr (`! graph stale …`) when a business note or
+a vault `.stamp` is newer than the graph file; the build lists up to 20
+unresolved `about` targets on stderr.
 
 `fefo graph [--out FILE]` writes the HTML with the graph inlined and opens it from `file://`: `open` on
 macOS, `xdg-open` on Linux, `wslview` or `cmd.exe start` on WSL. There is no local server and no port.

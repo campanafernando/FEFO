@@ -117,7 +117,7 @@ ts=$(<"$TSV")
 EXP_WS=$'workspace\tGraphNotes\tdocs/vault/00-INDEX.md:1\tws:graphnotes\tbusiness'
 EXP_ORCH=$'repo\torch\t../repos/orch:1\trepo:orch\tbusiness'
 EXP_API=$'repo\tapi\t../repos/api:1\trepo:api\tbusiness'
-EXP_WEB=$'repo\tweb\t../repos/web:1\trepo:web\tcode'
+EXP_WEB=$'repo\tweb\t../repos/web:1\trepo:web\tbusiness'
 EXP_SYM=$'symbol\tFarm\t../repos/api/api/models.py:12\tsym:api:api/models.py#Farm\tcode'
 EXP_ROUTE=$'route\tGET /farms\t../repos/api/api/views.py:30\troute:api:api/views.py#GET /farms\tcode'
 EXP_CONTRACT=$'contract\topenapi.yaml\t../repos/api/openapi.yaml:1\tcontract:api:openapi.yaml\tcode'
@@ -140,7 +140,7 @@ t 'refs from stamp' 'grep -qF "\"refs\":{\"api\":\"develop@abc1234\"}" "$G"'
 t 'ws node' 'grep -qxF -- "$EXP_WS" "$TSV"'
 t 'orchestrator repo is business' 'grep -qxF -- "$EXP_ORCH" "$TSV"'
 t 'repo with business vault is business' 'grep -qxF -- "$EXP_API" "$TSV"'
-t 'plain repo is code' 'grep -qxF -- "$EXP_WEB" "$TSV"'
+t 'plain repo is business (every repo is)' 'grep -qxF -- "$EXP_WEB" "$TSV"'
 t 'symbol record kept' 'grep -qxF -- "$EXP_SYM" "$TSV"'
 t 'route record kept' 'grep -qxF -- "$EXP_ROUTE" "$TSV"'
 t 'contract record kept' 'grep -qxF -- "$EXP_CONTRACT" "$TSV"'
@@ -189,6 +189,7 @@ t 'about inline yaml list' 'grep -qF "{\"s\":\"note:graphnotes:decisions/inline.
 t 'links anchor stripped' 'grep -qF "{\"s\":\"note:graphnotes:decisions/inline.md\",\"t\":\"note:graphnotes:overview.md\",\"kind\":\"links\"}" "$G"'
 t 'links alias stripped' 'grep -qF "{\"s\":\"note:graphnotes:decisions/inline.md\",\"t\":\"note:api:unique.md\",\"kind\":\"links\"}" "$G"'
 t 'unresolved about counted' 'grep -q "1 unresolved about" "$tmp/build.err"'
+t 'unresolved about listed' 'grep -qF "unresolved about: note:graphnotes:decisions/pick-db.md -> api:missing" "$tmp/build.err"'
 
 grep -o '"id":"[^"]*"' "$G" | sed 's/^"id":"//; s/"$//' | sort > "$tmp/json.ids"
 cut -f4 "$TSV" | sort > "$tmp/tsv.ids"
@@ -227,6 +228,131 @@ for i in {1..30}; do
 done
 cd "$CAP"
 t 'query caps at 20' '[[ $("$FEFO" graph --query needle | wc -l) == 20 ]]'
+
+# ---------- query flags: limit ----------
+cd "$CAP"
+t 'query --limit 3' '[[ $("$FEFO" graph --query needle --limit 3 | wc -l) == 3 ]]'
+t 'query --limit 1' '[[ $("$FEFO" graph --query needle --limit 1 | wc -l) == 1 ]]'
+t 'query --limit 100 past default cap' '[[ $("$FEFO" graph --query needle --limit 100 | wc -l) == 30 ]]'
+"$FEFO" graph --query needle --limit 0 >/dev/null 2>&1; rc=$?
+t 'query --limit 0 rc 2' '[[ $rc == 2 ]]'
+"$FEFO" graph --query needle --limit abc >/dev/null 2>&1; rc=$?
+t 'query --limit non-numeric rc 2' '[[ $rc == 2 ]]'
+"$FEFO" graph --query needle --limit >/dev/null 2>&1; rc=$?
+t 'query --limit without value rc 2' '[[ $rc == 2 ]]'
+"$FEFO" graph --explain >/dev/null 2>&1; rc=$?
+t 'query flags without --query rc 2' '[[ $rc == 2 ]]'
+"$FEFO" graph --json >/dev/null 2>&1; rc=$?
+t 'graph --json without --query/--stats rc 2' '[[ $rc == 2 ]]'
+"$FEFO" graph --stats --query needle >/dev/null 2>&1; rc=$?
+t 'graph --stats with --query rc 2' '[[ $rc == 2 ]]'
+"$FEFO" graph --stats --limit 3 >/dev/null 2>&1; rc=$?
+t 'graph --stats with --limit rc 2' '[[ $rc == 2 ]]'
+"$FEFO" graph --query needle --layer bogus >/dev/null 2>&1; rc=$?
+t 'query --layer bogus rc 2' '[[ $rc == 2 ]]'
+"$FEFO" graph --query needle --kind >/dev/null 2>&1; rc=$?
+t 'query --kind without value rc 2' '[[ $rc == 2 ]]'
+
+# ---------- query flags: explain/filters/full/json on the main fixture ----------
+cd "$WS"
+q=$("$FEFO" graph --query 'Pick DB' --explain)
+first=${q%%$'\n'*}
+EXP_Q_EXPLAIN=$'note\tPick DB\tdocs/vault/decisions/pick-db.md:10\t0\t6\tlabel-exact'
+t 'query --explain adds tier/kind_order/match' '[[ $first == "$EXP_Q_EXPLAIN" ]]'
+q=$("$FEFO" graph --query Pick --explain)
+first=${q%%$'\n'*}
+t 'query --explain label-prefix tier' '[[ $first == *$'"'"'\t1\t6\tlabel-prefix'"'"'* ]]'
+q=$("$FEFO" graph --query 'models.py' --explain --limit 1)
+t 'query --explain path-sub tier' '[[ $q == $'"'"'symbol\tFarm\t../repos/api/api/models.py:12\t3\t1\tpath-sub'"'"' ]]'
+q=$("$FEFO" graph --query farm --kind note)
+t 'query --kind filters out other kinds' '[[ -z $q ]]'
+q=$("$FEFO" graph --query farm --kind symbol)
+ok=0; [[ $q == $'symbol\tFarm\t../repos/api/api/models.py:12' ]] && ok=1
+t 'query --kind symbol only' '[[ $ok == 1 ]]'
+q=$("$FEFO" graph --query farm --kind symbol --kind model)
+t 'query --kind repeatable' '[[ $(print -r -- "$q" | wc -l) == 2 ]]'
+q=$("$FEFO" graph --query Farm --layer business)
+t 'query --layer business excludes code hits' '[[ -z $q ]]'
+q=$("$FEFO" graph --query Farm --layer code)
+ok=0; [[ $(print -r -- "$q" | wc -l) == 4 ]] && ok=1
+t 'query --layer code keeps code hits (symbol+model+route+commit)' '[[ $ok == 1 ]]'
+q=$("$FEFO" graph --query 'Pick DB' --layer business)
+ok=0; [[ $q == $'note\tPick DB\tdocs/vault/decisions/pick-db.md:10' ]] && ok=1
+t 'query --layer business keeps note hits' '[[ $ok == 1 ]]'
+q=$("$FEFO" graph --query Farm --repo api)
+ok=0; [[ $(print -r -- "$q" | wc -l) == 4 ]] && ok=1
+t 'query --repo matches sym id slug' '[[ $ok == 1 ]]'
+q=$("$FEFO" graph --query Farm --repo app)
+t 'query --repo excludes other sym slug' '[[ -z $q ]]'
+q=$("$FEFO" graph --query 'Pick DB' --repo graphnotes)
+ok=0; [[ $q == $'note\tPick DB\tdocs/vault/decisions/pick-db.md:10' ]] && ok=1
+t 'query --repo matches note id slug' '[[ $ok == 1 ]]'
+q=$("$FEFO" graph --query 'Pick DB' --repo api)
+t 'query --repo excludes other note slug' '[[ -z $q ]]'
+q=$("$FEFO" graph --query web --kind repo --repo web)
+t 'query --repo matches repo id slug' '[[ $q == $'"'"'repo\tweb\t../repos/web:1'"'"' ]]'
+q=$("$FEFO" graph --query 'Pick DB' --full)
+first=${q%%$'\n'*}
+EXP_Q_FULL=$'note:graphnotes:decisions/pick-db.md\tnote\tbusiness\tPick DB\tdocs/vault/decisions/pick-db.md\t10'
+t 'query --full columns id/kind/layer/label/path/line' '[[ $first == "$EXP_Q_FULL" ]]'
+q=$("$FEFO" graph --query 'Pick DB' --full --explain)
+first=${q%%$'\n'*}
+t 'query --full --explain appends tier cols' '[[ $first == "$EXP_Q_FULL"$'"'"'\t0\t6\tlabel-exact'"'"' ]]'
+q=$("$FEFO" graph --query 'Pick DB' --json)
+first=${q%%$'\n'*}
+EXP_Q_JSON='{"id":"note:graphnotes:decisions/pick-db.md","kind":"note","layer":"business","label":"Pick DB","path":"docs/vault/decisions/pick-db.md","line":10}'
+t 'query --json object fields' '[[ $first == "$EXP_Q_JSON" ]]'
+q=$("$FEFO" graph --query 'Pick DB' --json --explain)
+t 'query --json --explain adds tier fields' '[[ $q == *'"'"'"tier":0,"kind_order":6,"match":"label-exact"'"'"'* ]]'
+q=$("$FEFO" graph --query Farm --json --kind symbol)
+t 'query --json honours --kind' '[[ $q == *'"'"'"id":"sym:api:api/models.py#Farm"'"'"'* && $q != *'"'"'"kind":"model"'"'"'* ]]'
+
+# ---------- stats ----------
+s=$("$FEFO" graph --stats)
+t 'stats text generated' '[[ $s == *"generated: 20"* ]]'
+t 'stats text nodes' '[[ $s == *$'"'"'nodes: 31'"'"'* ]]'
+t 'stats text refs' '[[ $s == *"refs: api=develop@abc1234"* ]]'
+t 'stats text kind counts' '[[ $s == *"kind: commit=1 contract=2 model=1 module=2 note=16 oddity=1 repo=4 route=1 symbol=2 workspace=1"* ]]'
+t 'stats text layer counts' '[[ $s == *"layer: business=21 code=10"* ]]'
+t 'stats text repo counts' '[[ $s == *"repo: api=12 app=5 graphnotes=12 orch=1 web=1"* ]]'
+s=$("$FEFO" graph --stats --json)
+ok=0; [[ $s == *'"generated":"20'* ]] && ok=1
+t 'stats json generated' '[[ $ok == 1 ]]'
+ok=0; [[ $s == *'"nodes":31'* ]] && ok=1
+t 'stats json nodes' '[[ $ok == 1 ]]'
+ok=0; [[ $s == *'"refs":{"api":"develop@abc1234"}'* ]] && ok=1
+t 'stats json refs' '[[ $ok == 1 ]]'
+ok=0; [[ $s == *'"symbol":2'* ]] && ok=1
+t 'stats json kind counts' '[[ $ok == 1 ]]'
+ok=0; [[ $s == *'"business":21,"code":10'* ]] && ok=1
+t 'stats json layer counts' '[[ $ok == 1 ]]'
+ok=0; [[ $s == *'"graphnotes":12'* ]] && ok=1
+t 'stats json repo counts' '[[ $ok == 1 ]]'
+cd "$CAP"
+s=$("$FEFO" graph --stats --json)
+ok=0; [[ $s == *'"generated":null,"nodes":30'* ]] && ok=1
+t 'stats json generated null without graph.json' '[[ $ok == 1 ]]'
+printf '%s\n' "symbol"$'\t'"Say \"hi\""$'\t'"docs/vault/say-yes.md:7"$'\t'"sym:cap:say-yes.md#Say"$'\t'"code" >> "$CAP/docs/vault/graph.tsv"
+q=$("$FEFO" graph --query Say --json)
+ok=0; [[ $q == *'"label":"Say \"hi\""'* ]] && ok=1
+t 'query --json escapes quotes in label' '[[ $ok == 1 ]]'
+
+# ---------- stale warning: query + viewer ----------
+cd "$WS"
+"$FEFO" graph --query over >/dev/null 2>"$tmp/fresh.err"
+t 'fresh graph: no stale warn on query' '[[ ! -s $tmp/fresh.err ]]'
+touch -d '2030-01-01 00:00:00' "$WS/docs/vault/overview.md"
+"$FEFO" graph --query over >/dev/null 2>"$tmp/stale.err"
+t 'query warns when a business note is newer' 'grep -qF "! graph stale" "$tmp/stale.err"'
+FEFO_NO_OPEN=1 "$FEFO" graph --out "$tmp/stale-view.html" >/dev/null 2>"$tmp/stalev.err"
+t 'viewer warns when a business note is newer' 'grep -qF "! graph stale" "$tmp/stalev.err"'
+touch -d '2000-01-01 00:00:00' "$WS/docs/vault/overview.md"
+"$FEFO" graph --query over >/dev/null 2>"$tmp/fresh2.err"
+t 'no stale warn after note older again' '[[ ! -s $tmp/fresh2.err ]]'
+touch -d '2030-01-01 00:00:00' "$WS/docs/vault/api-vault/.stamp"
+"$FEFO" graph --query over >/dev/null 2>"$tmp/stale2.err"
+t 'query warns when a stamp is newer' 'grep -qF "! graph stale" "$tmp/stale2.err"'
+touch -d '2000-01-01 00:00:00' "$WS/docs/vault/api-vault/.stamp"
 
 # query time: synthetic tsv >= 25k lines and >= 4 MB (real graph is ~21.6k nodes / 4.3 MB)
 PERF=$tmp/perfws
@@ -348,7 +474,7 @@ if "$FEFO" graph --out "$tmp/parent.html" >/dev/null 2>"$tmp/parent.err" && [[ -
   t 'parent edge contains' 'grep -qF "{\"s\":\"repo:api\",\"t\":\"repo:app\",\"kind\":\"contains\"}" "$PWS/docs/vault/graph.json"'
   t 'root repo under ws' 'grep -qF "{\"s\":\"ws:nested\",\"t\":\"repo:solo\",\"kind\":\"contains\"}" "$PWS/docs/vault/graph.json"'
   t 'child repo not under ws' '! grep -qF "{\"s\":\"ws:nested\",\"t\":\"repo:app\",\"kind\":\"contains\"}" "$PWS/docs/vault/graph.json"'
-  t 'child with notes+parent stays code' 'grep -qF "\"id\":\"repo:app\",\"kind\":\"repo\",\"layer\":\"code\"" "$PWS/docs/vault/graph.json"'
+  t 'child with notes+parent is business (every repo is)' 'grep -qF "\"id\":\"repo:app\",\"kind\":\"repo\",\"layer\":\"business\"" "$PWS/docs/vault/graph.json"'
 else
   skip 'parent= edges (manifest parser lacks parent)'
 fi
