@@ -549,6 +549,37 @@ t 'graph failure: vault rc 0' '(( grc == 0 ))'
 t 'graph failure: warned' '[[ $gout == *"fefo: warning: graph build failed"* ]]'
 t 'graph failure: no lock left' '[[ ! -d $W6/.fefo/.vault.lock ]]'
 
+# ========== 7. oversized line guard in the imports parse ==========
+W7=$tmp/w7; mkdir -p "$W7/bigrepo/pkga" "$W7/bigrepo/pkgb" "$W7/bigrepo/pkgc"
+cat > "$W7/bigrepo/pkga/a.py" <<'EOF'
+from pkgb.models import Item
+
+
+def a_fn():
+    return Item
+EOF
+cat > "$W7/bigrepo/pkgb/models.py" <<'EOF'
+from django.db import models
+
+
+class Item(models.Model):
+    name = models.CharField(max_length=100)
+EOF
+{ print -rn -- "import evil from '../pkgb/evil';const pad='"; printf 'x%.0s' {1..9000}; print -rn -- "';"; } > "$W7/bigrepo/pkgc/big.js"
+git -C "$W7/bigrepo" init -q
+git -C "$W7/bigrepo" checkout -q -b main
+git -C "$W7/bigrepo" add -A; git -C "$W7/bigrepo" commit -qm init
+mkmanifest "$W7" 'repo bigrepo bigrepo role=service stack=python vault=on'
+cd "$W7"
+bgout=$("$FEFO" vault --force bigrepo 2>&1); brc=$?
+BTSV=$W7/docs/vault/bigrepo-vault/graph.tsv
+t 'oversized fixture line >8192' '[[ $(wc -c < "$W7/bigrepo/pkgc/big.js") -gt 8192 ]]'
+t 'oversized imports: build rc 0' '(( brc == 0 ))'
+exp=$'E\tmod:bigrepo:pkga\tmod:bigrepo:pkgb\timports'
+t 'oversized imports: normal edge kept' 'has "$exp" "$BTSV"'
+exp=$'E\tmod:bigrepo:pkgc\tmod:bigrepo:pkgb\timports'
+t 'oversized imports: giant-line edge skipped' '! grep -qF -- "$exp" "$BTSV"'
+
 print -r -- "== RESULT: PASS=$PASS FAIL=$FAIL"
 (( FAIL == 0 )) || exit 1
 exit 0

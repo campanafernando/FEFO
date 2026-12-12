@@ -694,6 +694,8 @@ _fefo_vault_repo() {  # $1 ws $2 name $3 changed $4 force
       line=${line#"$sha":}
       f=${line%%:*}
       rest=${line#*:}; ln=${rest%%:*}; content=${rest#*:}
+      # skip oversized lines: minified lines yield no useful imports and zsh string ops are superlinear on them
+      (( ${#content} > 8192 )) && continue
       _fefo_vault_skip "$f" && continue
       _fefo_vault_is_src "$f" || continue
       wpath=$f; [[ -n $pre ]] && wpath=$pre/$f
