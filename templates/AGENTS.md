@@ -11,7 +11,7 @@ FEFO workspace. `fefo sync` writes this file from `.fefo/workspace.zsh`; put you
 1. `fefo vault --changed` — rebuild the code vaults and `docs/vault/graph.json` when a tracked ref
    moved (instant when nothing moved). It never checks out and never writes inside a repo.
 2. `fefo graph --query <symbol|module|route|note>` → `kind label path:line`; works from any repo of
-   the workspace. Start there.
+   the workspace. Start there.@@FEFO_MCP@@
 3. Open the note or the `path:line` it printed. Code vault index
    `docs/vault/<slug>-vault/00-INDEX.md` (slug = the repo name in the table; repos marked `vault off`
    have none).

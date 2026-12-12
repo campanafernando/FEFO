@@ -11,6 +11,7 @@ browse on
 vault on
 agents default
 claude on
+fefo-mcp off
 
 repo platform ../platform role=orchestrator stack=generic
 repo web ../platform/web role=frontend stack=next parent=platform free=on

@@ -82,6 +82,9 @@ _fefo_gen_opencode() {
   if (( ${FEFO_BROWSE:-0} )); then
     srv+=("      \"browse\": {\"type\": \"local\", \"command\": [\"zsh\", \".opencode/bin/browse-mcp\"]}")
   fi
+  if (( ${FEFO_FEFO_MCP:-0} )); then
+    srv+=("      \"fefo\": {\"type\": \"local\", \"command\": [\"zsh\", \".opencode/bin/fefo-mcp\"]}")
+  fi
   local m mtype mtarget
   for m in "${FEFO_MCPS[@]}"; do
     mtype=${FEFO_M_TYPE[$m]}
@@ -211,6 +214,13 @@ _fefo_gen_agents() {
     )
   fi
 
+  # @@FEFO_MCP@@: inline suffix on step 2, only when the thin fefo MCP is on
+  # (inline, not a block: keeps the AGENTS.md line-count invariant unchanged)
+  local mcp_inline=""
+  if (( ${FEFO_FEFO_MCP:-0} )); then
+    mcp_inline=' If the `fefo_*` MCP tools are present, prefer `graph_query` → `graph_node`/`graph_neighbors` and open the returned `path:line`; the CLI steps above remain the fallback.'
+  fi
+
   local -a policy_lines=()
   policy_lines=("${(@f)$(_fefo_model_policy)}")
 
@@ -238,6 +248,7 @@ _fefo_gen_agents() {
     line=${line//@@FALLBACK@@/$fallback}
     line=${line//@@PARALLEL@@/$parallel}
     line=${line//@@HANDOFF@@/$handoff}
+    line=${line//@@FEFO_MCP@@/$mcp_inline}
     out+=("$line")
   done < "$tpl"
   print -r -- "${(F)out}"
@@ -402,6 +413,13 @@ _fefo_gen_vault_decisions() {
 _fefo_gen_browse_mcp() {
   emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
   local tpl="${FEFO_HOME}/templates/browse-mcp"
+  [[ -f $tpl ]] && { cat "$tpl"; return 0; }
+  print -r -- '#!/usr/bin/env zsh'
+}
+
+_fefo_gen_fefo_mcp() {
+  emulate -L zsh; setopt local_options extended_glob no_unset pipe_fail typeset_silent
+  local tpl="${FEFO_HOME}/templates/fefo-mcp"
   [[ -f $tpl ]] && { cat "$tpl"; return 0; }
   print -r -- '#!/usr/bin/env zsh'
 }
@@ -618,7 +636,13 @@ _fefo_gen_federation_json() {
   print -r -- "  \"instructions\": [$(_fefo_json "${FEFO_WS}/.fefo/FEDERATION.md")],"
   print -r -- '  "permissions": ['
   _fefo_gen_permissions_body
-  print -r -- '  ]'
+  if (( ${FEFO_FEFO_MCP:-0} )); then
+    local fedpath=$(_fefo_json "${FEFO_WS}/.opencode/bin/fefo-mcp")
+    print -r -- '  ],'
+    print -r -- "  \"mcp\": {\"servers\": {\"fefo\": {\"type\": \"local\", \"command\": [\"zsh\", $fedpath]}}}"
+  else
+    print -r -- '  ]'
+  fi
   print -r -- '}'
 }
 
@@ -633,6 +657,9 @@ _fefo_gen_federation_md() {
   print -r -- '## Knowledge base first'
   print -r -- '- `fefo vault --changed` — refresh code vaults and the graph (instant when nothing moved).'
   print -r -- '- `fefo graph --query <term>` → `kind label path:line`; works from any repo here.'
+  if (( ${FEFO_FEFO_MCP:-0} )); then
+    print -r -- '- If the `fefo_*` MCP tools are present, prefer `graph_query` → `graph_node`/`graph_neighbors` → open `path:line`; CLI above is fallback.'
+  fi
   print -r -- '- Open the note or `path:line`; the code vault index of this repo is'
   print -r -- '  `docs/vault/<slug>-vault/00-INDEX.md`, relative to the workspace root.'
   print -r -- '- Business notes: `docs/vault/00-INDEX.md` at the workspace root.'
@@ -695,10 +722,16 @@ _fefo_gen_all() {
   if (( ${FEFO_BROWSE:-0} )); then
     _fefo_gen_emit ".opencode/bin/browse-mcp" _fefo_gen_browse_mcp || return 1
   fi
+  if (( ${FEFO_FEFO_MCP:-0} )); then
+    _fefo_gen_emit ".opencode/bin/fefo-mcp" _fefo_gen_fefo_mcp || return 1
+  fi
   if [[ ${FEFO_CHECK:-0} != 1 ]]; then
     chmod +x "$ws/.opencode/bin/mcp" 2>/dev/null
     if (( ${FEFO_BROWSE:-0} )); then
       chmod +x "$ws/.opencode/bin/browse-mcp" 2>/dev/null
+    fi
+    if (( ${FEFO_FEFO_MCP:-0} )); then
+      chmod +x "$ws/.opencode/bin/fefo-mcp" 2>/dev/null
     fi
   fi
   if [[ ! -f "$ws/.fefo/template" ]]; then

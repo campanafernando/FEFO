@@ -289,6 +289,10 @@ _fefo_init_ask() {
   _fefo_ask "Browser tools on? y/n" "$( (( ${FEFO_BROWSE:-1} )) && print -r -- y || print -r -- n )"
   [[ $REPLY == [nN]* ]] && FEFO_BROWSE=0 || FEFO_BROWSE=1
 
+  # 5b) fefo graph MCP (thin, read-only; default n)
+  _fefo_ask "FEFO graph MCP on? y/n" "$( (( ${FEFO_FEFO_MCP:-0} )) && print -r -- y || print -r -- n )"
+  [[ $REPLY == [nN]* ]] && FEFO_FEFO_MCP=0 || FEFO_FEFO_MCP=1
+
   # 6) Claude basic
   _fefo_ask "Claude basic files on? y/n" "$( (( ${FEFO_CLAUDE:-1} )) && print -r -- y || print -r -- n )"
   [[ $REPLY == [nN]* ]] && FEFO_CLAUDE=0 || FEFO_CLAUDE=1
@@ -772,6 +776,15 @@ _fefo_cmd_doctor() {
         print -r -- "✓ sync --check clean"
       else
         print -r -- "! sync --check drift — run: fefo sync"
+      fi
+      if (( ${FEFO_FEFO_MCP:-0} )); then
+        if [[ -f $ws/.opencode/bin/fefo-mcp ]]; then
+          print -r -- "✓ fefo-mcp on"
+        else
+          print -r -- "! fefo-mcp on but shim missing — run: fefo sync"
+        fi
+      else
+        print -r -- "  fefo-mcp off"
       fi
 
       # repos

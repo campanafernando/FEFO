@@ -1,0 +1,15 @@
+#!/usr/bin/env zsh
+emulate -L zsh
+setopt local_options
+root=${0:A:h:h:h}
+export FEFO_WORKSPACE=$root
+if [[ -n ${FEFO_HOME:-} && -x $FEFO_HOME/bin/fefo-mcp ]]; then
+  exec "$FEFO_HOME/bin/fefo-mcp"
+fi
+for c in "${XDG_BIN_HOME:-$HOME/.local/bin}/fefo-mcp"; do
+  [[ -x $c ]] && exec "$c"
+done
+b=$(whence -p fefo-mcp)
+[[ -n $b && -x $b ]] && exec "$b"
+print -u2 "fefo-mcp: not found (FEFO_HOME, XDG_BIN_HOME or PATH). Run: fefo update"
+exit 127

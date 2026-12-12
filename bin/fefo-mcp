@@ -1,0 +1,613 @@
+#!/usr/bin/env zsh
+# fefo-mcp: thin stdio MCP wrapper over bin/fefo + the generated graph files.
+# Read-only, stateless per call: no daemon, cache or writes. Stdout carries
+# only the protocol; diagnostics go to stderr prefixed with `fefo-mcp:`.
+if [ -z "${ZSH_VERSION:-}" ]; then
+  printf 'fefo-mcp: this server needs zsh 5.8+.\n' >&2
+  exit 1
+fi
+emulate -L zsh
+setopt local_options extended_glob no_unset pipe_fail typeset_silent
+
+FEFO_HOME=${0:A:h:h}
+export FEFO_HOME
+
+for _mcp_lib in core manifest vault cmd; do
+  source "$FEFO_HOME/lib/$_mcp_lib.zsh"
+done
+unset _mcp_lib
+zmodload zsh/datetime zsh/stat 2>/dev/null
+
+typeset -gA _A=() _AT=() _P=() _PT=() _NM=()
+typeset -g _S="" _DEC="" _RAW="" _LIT="" _LITTYPE="" _IDRAW="" _METHOD=""
+typeset -g _T_TEXT="" _T_ERR=0 _T_ERRTEXT="" _OUT="" _ERR="" _RC=0
+typeset -g _GEN_JSON=null _REFS_JSON='{}' _WS=""
+typeset -gi _I=1 _N=0 _MP_ERR=0 _ARG_BAD=0 _PARAMS_BAD=0
+
+_WS=$(_fefo_root 2>/dev/null) || _WS=""
+
+_mcp_log() { print -u2 -r -- "fefo-mcp: $*"; }
+
+# ---------- minimal JSON scanner (flat scalars, explicit errors) ----------
+_mcp_ws() {
+  local ch=""
+  while (( _I <= _N )); do
+    ch=${_S[_I]:-}
+    case $ch in
+      ' '|$'\t'|$'\r') (( _I++ )) ;;
+      *) break ;;
+    esac
+  done
+  return 0
+}
+
+_mcp_parse_string() {  # at opening quote -> _DEC decoded, _RAW raw token
+  _DEC=""; _RAW=""; _MP_ERR=0
+  local start=$_I ch="" hex="" val=0 chr="" k=0 oct=""
+  (( _I <= _N )) || { _MP_ERR=1; return 1; }
+  [[ ${_S[_I]:-} == '"' ]] || { _MP_ERR=1; return 1; }
+  (( _I++ ))
+  while (( _I <= _N )); do
+    ch=${_S[_I]:-}
+    if [[ $ch == '"' ]]; then
+      (( _I++ )); _RAW=${_S[start,_I-1]}; return 0
+    fi
+    if [[ $ch == '\' ]]; then
+      (( _I++ )); (( _I <= _N )) || { _MP_ERR=1; return 1; }
+      ch=${_S[_I]:-}; (( _I++ ))
+      case $ch in
+        '"') _DEC+='"' ;;
+        '\') _DEC+='\' ;;
+        '/') _DEC+='/' ;;
+        n) _DEC+=$'\n' ;;
+        t) _DEC+=$'\t' ;;
+        r) _DEC+=$'\r' ;;
+        b) _DEC+=$'\b' ;;
+        f) _DEC+=$'\f' ;;
+        u)
+          hex=""
+          for k in 1 2 3 4; do
+            (( _I <= _N )) || { _MP_ERR=2; return 1; }
+            hex+=${_S[_I]:-}; (( _I++ ))
+          done
+          [[ $hex == [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F] ]] || { _MP_ERR=2; return 1; }
+          val=$((16#$hex))
+          (( val > 0 && val < 128 )) || { _MP_ERR=2; return 1; }
+          oct=$(printf '%03o' "$val")
+          printf -v chr "\\$oct"
+          _DEC+=$chr
+          ;;
+        *) _MP_ERR=2; return 1 ;;
+      esac
+    else
+      _DEC+=$ch; (( _I++ ))
+    fi
+  done
+  _MP_ERR=1; return 1
+}
+
+_mcp_parse_literal() {  # number/true/false/null -> _LIT, _LITTYPE n|b|null
+  local start=$_I ch=""
+  while (( _I <= _N )); do
+    ch=${_S[_I]:-}
+    case $ch in
+      ','|'}'|']'|' '|$'\t'|$'\r') break ;;
+      *) (( _I++ )) ;;
+    esac
+  done
+  (( _I > start )) || { _MP_ERR=1; return 1; }
+  _LIT=${_S[start,_I-1]}
+  case $_LIT in
+    true|false) _LITTYPE=b ;;
+    null) _LITTYPE=null ;;
+    *)
+      [[ $_LIT =~ '^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$' ]] || { _MP_ERR=1; return 1; }
+      _LITTYPE=n ;;
+  esac
+  return 0
+}
+
+_mcp_skip_value() {
+  _mcp_ws
+  (( _I <= _N )) || return 1
+  local ch=${_S[_I]:-}
+  case $ch in
+    '"') _mcp_parse_string ;;
+    '{')
+      (( _I++ )); _mcp_ws
+      if [[ ${_S[_I]:-} == '}' ]]; then (( _I++ )); return 0; fi
+      while (( _I <= _N )); do
+        _mcp_ws; _mcp_parse_string || return 1
+        _mcp_ws; [[ ${_S[_I]:-} == ':' ]] || return 1; (( _I++ ))
+        _mcp_skip_value || return 1
+        _mcp_ws
+        case ${_S[_I]:-} in
+          ',') (( _I++ )) ;;
+          '}') (( _I++ )); return 0 ;;
+          *) return 1 ;;
+        esac
+      done
+      return 1 ;;
+    '[')
+      (( _I++ )); _mcp_ws
+      if [[ ${_S[_I]:-} == ']' ]]; then (( _I++ )); return 0; fi
+      while (( _I <= _N )); do
+        _mcp_skip_value || return 1
+        _mcp_ws
+        case ${_S[_I]:-} in
+          ',') (( _I++ )); _mcp_ws ;;
+          ']') (( _I++ )); return 0 ;;
+          *) return 1 ;;
+        esac
+      done
+      return 1 ;;
+    *) _mcp_parse_literal ;;
+  esac
+}
+
+_mcp_parse_object() {  # $1 = path: "" | params | arguments; at '{'
+  local path=$1 key="" ch="" 
+  _mcp_ws
+  [[ ${_S[_I]:-} == '{' ]] || { _MP_ERR=1; return 1; }
+  (( _I++ )); _mcp_ws
+  if [[ ${_S[_I]:-} == '}' ]]; then (( _I++ )); return 0; fi
+  while (( _I <= _N )); do
+    _mcp_ws; _mcp_parse_string || return 1; key=$_DEC
+    _mcp_ws; [[ ${_S[_I]:-} == ':' ]] || { _MP_ERR=1; return 1; }; (( _I++ )); _mcp_ws
+    ch=${_S[_I]:-}
+    if [[ $path == "" && $key == params && $ch == '{' ]]; then
+      _mcp_parse_object params || return 1
+    elif [[ $path == params && $key == arguments && $ch == '{' ]]; then
+      _mcp_parse_object arguments || return 1
+    elif [[ $ch == '{' || $ch == '[' ]]; then
+      if [[ $path == "" && $key == id ]]; then _MP_ERR=1; return 1; fi
+      [[ $path == "" && $key == params ]] && _PARAMS_BAD=1
+      [[ $path == params && $key == arguments ]] && _ARG_BAD=1
+      [[ $path == params ]] && _PT[$key]=$ch
+      [[ $path == arguments ]] && { _ARG_BAD=1; _AT[$key]=$ch; }
+      _mcp_skip_value || return 1
+    elif [[ $ch == '"' ]]; then
+      [[ $path == "" && $key == params ]] && _PARAMS_BAD=1
+      [[ $path == params && $key == arguments ]] && _ARG_BAD=1
+      _mcp_parse_string || return 1
+      case $path in
+        "") [[ $key == id ]] && _IDRAW=$_RAW; [[ $key == method ]] && _METHOD=$_DEC ;;
+        params) _P[$key]=$_DEC; _PT[$key]=s ;;
+        arguments) _A[$key]=$_DEC; _AT[$key]=s ;;
+      esac
+    else
+      [[ $path == "" && $key == params ]] && _PARAMS_BAD=1
+      [[ $path == params && $key == arguments ]] && _ARG_BAD=1
+      _mcp_parse_literal || return 1
+      case $path in
+        "") [[ $key == id ]] && _IDRAW=$_LIT
+            if [[ $key == method ]]; then _MP_ERR=1; return 1; fi ;;
+        params) _P[$key]=$_LIT; _PT[$key]=$_LITTYPE ;;
+        arguments) _A[$key]=$_LIT; _AT[$key]=$_LITTYPE ;;
+      esac
+    fi
+    _mcp_ws
+    case ${_S[_I]:-} in
+      ',') (( _I++ )) ;;
+      '}') (( _I++ )); return 0 ;;
+      *) _MP_ERR=1; return 1 ;;
+    esac
+  done
+  _MP_ERR=1; return 1
+}
+
+_mcp_parse_line() {
+  _S=$1; _N=${#_S}; _I=1; _MP_ERR=0; _ARG_BAD=0; _PARAMS_BAD=0; _IDRAW=""; _METHOD=""
+  typeset -gA _A=() _AT=() _P=() _PT=()
+  _mcp_ws
+  [[ ${_S[_I]:-} == '{' ]] || { _MP_ERR=1; return 1; }
+  _mcp_parse_object "" || return 1
+  _mcp_ws
+  (( _I > _N )) || { _MP_ERR=1; return 1; }
+  return 0
+}
+
+# ---------- responses ----------
+_mcp_rpc_error() {  # idraw code message
+  local mj; mj=$(_fefo_json "$3")
+  print -r -- "{\"jsonrpc\":\"2.0\",\"id\":$1,\"error\":{\"code\":$2,\"message\":$mj}}"
+}
+
+_mcp_tool_text() {  # idraw text iserr
+  local tj; tj=$(_fefo_json "$2")
+  local errsuf=',"isError":false'
+  (( ${3:-0} )) && errsuf=',"isError":true'
+  print -r -- "{\"jsonrpc\":\"2.0\",\"id\":$1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":$tj}]$errsuf}}"
+}
+
+_mcp_tool_error() { _T_ERR=1; _T_TEXT=$1; }
+_mcp_trim() {
+  local v=${1:-}
+  v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}
+  REPLY=$v
+}
+_mcp_jnull() {  # -> REPLY json string or null
+  if [[ -n ${1:-} ]]; then REPLY=$(_fefo_json "$1"); else REPLY=null; fi
+}
+_mcp_bytelen() {  # -> REPLY byte length of $1
+  local n; n=$(printf '%s' "$1" | wc -c); n=${n//[[:space:]]/}
+  REPLY=${n:-0}
+}
+
+# ---------- argument helpers ----------
+_mcp_str_arg() {  # key -> REPLY value; rc 1 absent, 2 wrong type
+  local k=$1
+  (( ${+_AT[$k]} )) || return 1
+  [[ ${_AT[$k]:-} == s ]] || return 2
+  REPLY=${_A[$k]:-}
+  return 0
+}
+
+_mcp_int_arg() {  # key default min max -> REPLY clamped; rc 1 non-integer
+  local k=$1 def=$2 mn=$3 mx=$4 raw="" digits="" v=0
+  (( ${+_AT[$k]} )) || { REPLY=$def; return 0; }
+  raw=${_A[$k]:-}
+  digits=$raw; [[ $digits == -* ]] && digits=${digits[2,-1]}
+  [[ $digits == <-> && -n $digits ]] || { _T_ERRTEXT="argument $k must be an integer"; return 1; }
+  if [[ $raw == -* ]]; then REPLY=$mn; return 0; fi
+  (( ${#digits} > 9 )) && { REPLY=$mx; return 0; }
+  v=$((10#$digits))
+  (( v < mn )) && v=$mn
+  (( v > mx )) && v=$mx
+  REPLY=$v; return 0
+}
+
+# ---------- shared graph/spawn helpers ----------
+_mcp_graph_meta() {  # -> _GEN_JSON (null|"ts"), _REFS_JSON ({...} raw from generator)
+  _GEN_JSON=null; _REFS_JSON='{}'
+  [[ -n $_WS && -f $_WS/docs/vault/graph.json ]] || return 0
+  local content="" rest="" r="" refs_in=""
+  content=$(<"$_WS/docs/vault/graph.json") || return 0
+  if [[ $content == *'"generated":"'* ]]; then
+    rest=${content#*'"generated":"'}
+    local genraw=${rest%%'"'*}
+    _GEN_JSON="\"$genraw\""
+  fi
+  if [[ $content == *'"refs":{'* ]]; then
+    r=${content#*'"refs":{'}
+    refs_in=${r%%\}*}
+    [[ $refs_in == *'"nodes"'* ]] && refs_in=""
+    _REFS_JSON="{$refs_in}"
+  fi
+  return 0
+}
+
+_mcp_fefo_run() {  # args... -> _OUT _RC _ERR (stderr logged, never on stdout)
+  local ef="" el=""
+  ef=$(mktemp "${TMPDIR:-/tmp}/fefo-mcp.XXXXXX" 2>/dev/null) || ef=""
+  if [[ -n $ef ]]; then
+    _OUT=$((cd "$_WS" && FEFO_WORKSPACE="$_WS" "$FEFO_HOME/bin/fefo" "$@" ) 2>"$ef"); _RC=$?
+    _ERR=$(<"$ef"); rm -f "$ef"
+  else
+    _OUT=$((cd "$_WS" && FEFO_WORKSPACE="$_WS" "$FEFO_HOME/bin/fefo" "$@" ) 2>/dev/null); _RC=$?; _ERR=""
+  fi
+  if [[ -n $_ERR ]]; then
+    for el in "${(@f)_ERR}"; do [[ -n $el ]] && _mcp_log "$el"; done
+  fi
+  return 0
+}
+
+_mcp_node_json() {  # kind label path:line id layer -> REPLY node object
+  local kind=$1 label=$2 pl=$3 nid=$4 layer=$5 path="" linepart="" linejson=null
+  if [[ $pl == *:* ]]; then path=${pl%:*}; linepart=${pl##*:}; else path=$pl; fi
+  local kj lj pj ij yj
+  kj=$(_fefo_json "$kind"); lj=$(_fefo_json "$label"); pj=$(_fefo_json "$path")
+  ij=$(_fefo_json "$nid"); yj=$(_fefo_json "$layer")
+  if [[ $linepart == <-> ]]; then linejson=$((10#$linepart)); else linejson=$(_fefo_json "$linepart"); fi
+  REPLY="{\"id\":$ij,\"kind\":$kj,\"label\":$lj,\"path\":$pj,\"line\":$linejson,\"layer\":$yj}"
+}
+
+_mcp_tsv_by_id() {  # id -> REPLY tsv line; rc 1 on miss
+  REPLY=""
+  local line=""
+  line=$(ID="$1" awk -F'\t' 'BEGIN{id=ENVIRON["ID"]} $4==id{print; exit}' "$_WS/docs/vault/graph.tsv" 2>/dev/null)
+  [[ -n $line ]] || return 1
+  REPLY=$line; return 0
+}
+
+_mcp_load_tsv_map() {  # -> _NM[id] = tsv line
+  _NM=()
+  local nk="" nl="" npl="" nid="" nly=""
+  while IFS=$'\t' read -r nk nl npl nid nly || [[ -n ${nk:-} ]]; do
+    [[ -n ${nid:-} ]] || continue
+    _NM[$nid]="$nk"$'\t'"$nl"$'\t'"$npl"$'\t'"$nid"$'\t'"${nly:-}"
+  done < "$_WS/docs/vault/graph.tsv"
+}
+
+# ---------- tools ----------
+typeset -g _ANN='"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}'
+typeset -g _TOOLS_JSON=""
+_TOOLS_JSON="["
+_TOOLS_JSON+="{\"name\":\"graph_query\",\"description\":\"Busca termos no grafo (ranking do CLI fefo graph --query, modo json). Retorna results com id/kind/label/path/line/layer e graph{generated,refs}. Somente leitura.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"term\":{\"type\":\"string\",\"maxLength\":200},\"kind\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":50,\"default\":20}},\"required\":[\"term\"],\"additionalProperties\":false},$_ANN},"
+_TOOLS_JSON+="{\"name\":\"graph_node\",\"description\":\"Retorna um no do grafo pelo id exato (coluna id do graph.tsv): id/kind/label/path/line/layer, mais graph{generated,refs}.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\",\"maxLength\":512}},\"required\":[\"id\"],\"additionalProperties\":false},$_ANN},"
+_TOOLS_JSON+="{\"name\":\"graph_neighbors\",\"description\":\"Vizinhos de um no no graph.json: direction in|out|both (padrao both), edge_kind filtra o tipo da aresta, limit 1..100. Retorna neighbors[{rel,edge_kind,id,node}] e truncated.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\",\"maxLength\":512},\"direction\":{\"type\":\"string\",\"enum\":[\"in\",\"out\",\"both\"]},\"edge_kind\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100,\"default\":20}},\"required\":[\"id\"],\"additionalProperties\":false},$_ANN},"
+_TOOLS_JSON+="{\"name\":\"vault_status\",\"description\":\"Estado do workspace e dos repos: manifest, vault fresh|stale|off|missing|unknown por repo, stamp e ref atual, e graph{generated,age_s,nodes,refs}. repo opcional filtra um repo.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"repo\":{\"type\":\"string\"}},\"additionalProperties\":false},$_ANN},"
+_TOOLS_JSON+="{\"name\":\"handoff_status\",\"description\":\"Status de uma handoff via fefo handoff TASK --status: lanes[{lane,done,report_lines,modified}]. lane opcional filtra uma lane.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"task\":{\"type\":\"string\",\"maxLength\":200},\"lane\":{\"type\":\"string\"}},\"required\":[\"task\"],\"additionalProperties\":false},$_ANN}"
+_TOOLS_JSON+="]"
+
+_mcp_tool_graph_query() {
+  _T_ERR=0; _T_TEXT=""
+  local term="" kind="" lim=20
+  _mcp_str_arg term || { _mcp_tool_error "missing required argument: term"; return 0; }
+  term=$REPLY
+  [[ -n $term ]] || { _mcp_tool_error "term must not be empty"; return 0; }
+  _mcp_bytelen "$term"; (( REPLY <= 200 )) || { _mcp_tool_error "term too long (max 200 bytes)"; return 0; }
+  if (( ${+_AT[kind]} )); then
+    _mcp_str_arg kind || { _mcp_tool_error "argument kind must be a string"; return 0; }
+    kind=$REPLY
+    [[ -n $kind && $kind == [A-Za-z0-9_-]# ]] || { _mcp_tool_error "argument kind is invalid"; return 0; }
+  fi
+  _mcp_int_arg limit 20 1 50 || { _mcp_tool_error "$_T_ERRTEXT"; return 0; }
+  lim=$REPLY
+  if [[ -z $_WS || ! -f $_WS/docs/vault/graph.tsv ]]; then
+    _mcp_tool_error "graph missing — rode fefo vault --changed"; return 0
+  fi
+  local -a sargs=(graph --query "$term" --json --limit "$lim")
+  [[ -n $kind ]] && sargs+=(--kind "$kind")
+  _mcp_fefo_run "${sargs[@]}"
+  if (( _RC != 0 )); then _mcp_tool_error "fefo graph failed (rc $_RC)${_ERR:+: $_ERR}"; return 0; fi
+  _mcp_graph_meta
+  local results="" line=""
+  for line in "${(@f)_OUT}"; do
+    [[ $line == '{'* ]] || continue
+    [[ -n $results ]] && results+=','
+    results+=$line
+  done
+  _T_TEXT="{\"graph\":{\"generated\":$_GEN_JSON,\"refs\":$_REFS_JSON},\"results\":[$results]}"
+}
+
+_mcp_tool_graph_node() {
+  _T_ERR=0; _T_TEXT=""
+  local id=""
+  _mcp_str_arg id || { _mcp_tool_error "missing required argument: id"; return 0; }
+  id=$REPLY
+  [[ -n $id ]] || { _mcp_tool_error "id must not be empty"; return 0; }
+  _mcp_bytelen "$id"; (( REPLY <= 512 )) || { _mcp_tool_error "id too long (max 512 bytes)"; return 0; }
+  if [[ -z $_WS || ! -f $_WS/docs/vault/graph.tsv ]]; then
+    _mcp_tool_error "graph missing — rode fefo vault --changed"; return 0
+  fi
+  _mcp_tsv_by_id "$id" || { _mcp_tool_error "not found — rode graph_query"; return 0; }
+  local -a f=("${(@ps:\t:)REPLY}")
+  _mcp_node_json "${f[1]:-}" "${f[2]:-}" "${f[3]:-}" "${f[4]:-}" "${f[5]:-}"
+  _mcp_graph_meta
+  _T_TEXT="{\"graph\":{\"generated\":$_GEN_JSON,\"refs\":$_REFS_JSON},\"node\":$REPLY}"
+}
+
+_mcp_tool_graph_neighbors() {
+  _T_ERR=0; _T_TEXT=""
+  local id="" direction=both ekind="" lim=20
+  _mcp_str_arg id || { _mcp_tool_error "missing required argument: id"; return 0; }
+  id=$REPLY
+  [[ -n $id ]] || { _mcp_tool_error "id must not be empty"; return 0; }
+  _mcp_bytelen "$id"; (( REPLY <= 512 )) || { _mcp_tool_error "id too long (max 512 bytes)"; return 0; }
+  if (( ${+_AT[direction]} )); then
+    _mcp_str_arg direction || { _mcp_tool_error "argument direction must be a string"; return 0; }
+    direction=$REPLY
+    case $direction in in|out|both) ;; *) _mcp_tool_error "argument direction must be in|out|both"; return 0 ;; esac
+  fi
+  if (( ${+_AT[edge_kind]} )); then
+    _mcp_str_arg edge_kind || { _mcp_tool_error "argument edge_kind must be a string"; return 0; }
+    ekind=$REPLY
+    if [[ -n $ekind && $ekind != [A-Za-z0-9_-]# ]]; then _mcp_tool_error "argument edge_kind is invalid"; return 0; fi
+  fi
+  _mcp_int_arg limit 20 1 100 || { _mcp_tool_error "$_T_ERRTEXT"; return 0; }
+  lim=$REPLY
+  if [[ -z $_WS || ! -f $_WS/docs/vault/graph.tsv || ! -f $_WS/docs/vault/graph.json ]]; then
+    _mcp_tool_error "graph missing — rode fefo vault --changed"; return 0
+  fi
+  _mcp_load_tsv_map
+  local content="" seg=""
+  content=$(<"$_WS/docs/vault/graph.json") || { _mcp_tool_error "graph missing — rode fefo vault --changed"; return 0; }
+  if [[ $content == *'"edges":['* ]]; then seg=${content#*'"edges":['}; else seg=""; fi
+  local neigh="" truncated=false matched=0
+  local es="" et="" ek="" ekey="" rel="" cid="" cnode=null edgeok=1
+  _S=$seg; _N=${#_S}; _I=1; _MP_ERR=0
+  _mcp_ws
+  while (( _I <= _N )); do
+    local firstch=${_S[_I]:-}
+    [[ $firstch == ']' ]] && break
+    if [[ $firstch == ',' ]]; then (( _I++ )); _mcp_ws; continue; fi
+    [[ $firstch == '{' ]] || break
+    (( _I++ )); es=""; et=""; ek=""; edgeok=1
+    while (( _I <= _N )); do
+      _mcp_ws
+      if [[ ${_S[_I]:-} == '}' ]]; then (( _I++ )); break; fi
+      _mcp_parse_string || { edgeok=0; break; }
+      ekey=$_DEC
+      _mcp_ws; [[ ${_S[_I]:-} == ':' ]] || { edgeok=0; break; }; (( _I++ )); _mcp_ws
+      _mcp_parse_string || { edgeok=0; break; }
+      case $ekey in s) es=$_DEC ;; t) et=$_DEC ;; kind) ek=$_DEC ;; esac
+      _mcp_ws
+      [[ ${_S[_I]:-} == ',' ]] && (( _I++ ))
+    done
+    (( edgeok )) || break
+    [[ -n $es && -n $et ]] || continue
+    if [[ $es == "$id" ]]; then rel=out; cid=$et;
+    elif [[ $et == "$id" ]]; then rel=in; cid=$es;
+    else continue; fi
+    [[ $direction == both || $direction == "$rel" ]] || continue
+    [[ -z $ekind || $ek == "$ekind" ]] || continue
+    (( matched++ ))
+    if (( matched > lim )); then truncated=true; break; fi
+    cnode=null
+    if (( ${+_NM[$cid]} )); then
+      local -a nf=("${(@ps:\t:)_NM[$cid]}")
+      _mcp_node_json "${nf[1]:-}" "${nf[2]:-}" "${nf[3]:-}" "${nf[4]:-}" "${nf[5]:-}"
+      cnode=$REPLY
+    fi
+    local rj ej ij
+    rj=$(_fefo_json "$rel"); ej=$(_fefo_json "$ek"); ij=$(_fefo_json "$cid")
+    [[ -n $neigh ]] && neigh+=','
+    neigh+="{\"rel\":$rj,\"edge_kind\":$ej,\"id\":$ij,\"node\":$cnode}"
+  done
+  _mcp_graph_meta
+  local idj; idj=$(_fefo_json "$id")
+  _T_TEXT="{\"graph\":{\"generated\":$_GEN_JSON,\"refs\":$_REFS_JSON},\"id\":$idj,\"direction\":$(_fefo_json "$direction"),\"truncated\":$truncated,\"neighbors\":[$neigh]}"
+}
+
+_mcp_tool_vault_status() {
+  _T_ERR=0; _T_TEXT=""
+  local repofilter=""
+  if (( ${+_AT[repo]} )); then
+    _mcp_str_arg repo || { _mcp_tool_error "argument repo must be a string"; return 0; }
+    repofilter=$REPLY
+  fi
+  if [[ -z $_WS || ! -f $_WS/.fefo/workspace.zsh ]]; then
+    _mcp_tool_error "not a fefo workspace"; return 0
+  fi
+  _fefo_manifest_load "$_WS/.fefo/workspace.zsh" >/dev/null 2>&1 || { _mcp_tool_error "manifest missing or invalid"; return 0; }
+  if [[ -n $repofilter && -z ${FEFO_R_PATH[$repofilter]:-} ]]; then
+    _mcp_tool_error "repo not found: $repofilter"; return 0
+  fi
+  local repos="" first=1 r="" state="" dir="" pair="" curref="" cursha="" sref="" ssha="" sf=""
+  local rj rolej stackj pathj statej refj srefj sshaj currefj curshaj
+  for r in "${FEFO_REPOS[@]}"; do
+    [[ -z $repofilter || $r == "$repofilter" ]] || continue
+    state=$(_fefo_doctor_vault_state "$_WS" "$r")
+    _fefo_vault_repo_dir "$_WS" "$r"; dir=$REPLY
+    pair=$(_fefo_vault_ref "$_WS" "$r" 2>/dev/null) || pair=""
+    curref=""; cursha=""
+    if [[ $pair == *" "* ]]; then curref=${pair%% *}; cursha=${pair##* }; fi
+    sref=""; ssha=""
+    sf="$_WS/docs/vault/$(_fefo_slug "$r")-vault/.stamp"
+    if [[ -f $sf ]]; then
+      local stampc; stampc=$(<"$sf")
+      if [[ $stampc == *" "* ]]; then sref=${stampc%% *}; ssha=${stampc##* }; else sref=$stampc; fi
+    fi
+    rj=$(_fefo_json "$r"); rolej=$(_fefo_json "${FEFO_R_ROLE[$r]:-}")
+    stackj=$(_fefo_json "${FEFO_R_STACK[$r]:-}"); pathj=$(_fefo_json "$dir")
+    statej=$(_fefo_json "$state")
+    _mcp_jnull "$curref"; refj=$REPLY
+    _mcp_jnull "$sref"; srefj=$REPLY
+    _mcp_jnull "$ssha"; sshaj=$REPLY
+    _mcp_jnull "$curref"; currefj=$REPLY
+    _mcp_jnull "$cursha"; curshaj=$REPLY
+    (( first )) || repos+=','
+    first=0
+    repos+="{\"repo\":$rj,\"role\":$rolej,\"stack\":$stackj,\"path\":$pathj,\"ref\":$refj,\"vault\":$statej,\"stamp\":{\"ref\":$srefj,\"sha\":$sshaj},\"current\":{\"ref\":$currefj,\"sha\":$curshaj}}"
+  done
+  _mcp_graph_meta
+  local age_json=null nodes=0
+  if [[ -f $_WS/docs/vault/graph.json ]]; then
+    local -a st=()
+    if zstat -A st +mtime "$_WS/docs/vault/graph.json" 2>/dev/null; then
+      local age=$(( EPOCHSECONDS - st[1] )); (( age < 0 )) && age=0
+      age_json=$age
+    fi
+  fi
+  if [[ -f $_WS/docs/vault/graph.tsv ]]; then
+    local nj; nj=$(wc -l < "$_WS/docs/vault/graph.tsv"); nj=${nj//[[:space:]]/}
+    [[ $nj == <-> ]] && nodes=$nj
+  fi
+  local wsnamej rootj enj
+  wsnamej=$(_fefo_json "${FEFO_NAME:-${_WS:t}}"); rootj=$(_fefo_json "$_WS")
+  if (( ${FEFO_FEFO_MCP:-0} )); then enj=true; else enj=false; fi
+  _T_TEXT="{\"workspace\":$wsnamej,\"root\":$rootj,\"fefo_mcp\":{\"enabled\":$enj},\"repos\":[$repos],\"graph\":{\"generated\":$_GEN_JSON,\"age_s\":$age_json,\"nodes\":$nodes,\"refs\":$_REFS_JSON}}"
+}
+
+_mcp_tool_handoff_status() {
+  _T_ERR=0; _T_TEXT=""
+  local task="" lanefilter=""
+  _mcp_str_arg task || { _mcp_tool_error "missing required argument: task"; return 0; }
+  task=$REPLY
+  [[ -n $task ]] || { _mcp_tool_error "task must not be empty"; return 0; }
+  _mcp_bytelen "$task"; (( REPLY <= 200 )) || { _mcp_tool_error "task too long (max 200 bytes)"; return 0; }
+  if (( ${+_AT[lane]} )); then
+    _mcp_str_arg lane || { _mcp_tool_error "argument lane must be a string"; return 0; }
+    lanefilter=$REPLY
+  fi
+  if [[ -z $_WS ]]; then _mcp_tool_error "not a fefo workspace"; return 0; fi
+  _fefo_manifest_load "$_WS/.fefo/workspace.zsh" >/dev/null 2>&1 || true
+  local root="${FEFO_HANDOFF_ENV:-${FEFO_HANDOFF:-/var/tmp/fefo}}/$(_fefo_slug "${FEFO_NAME:-}")/$(_fefo_slug "$task")"
+  _mcp_fefo_run handoff "$task" --status
+  if (( _RC != 0 )); then
+    local emsg="handoff not found: $root"
+    [[ -n $_ERR ]] && emsg=${_ERR%%$'\n'*}
+    _mcp_tool_error "$emsg"; return 0
+  fi
+  local lanes="" first=1 line=""
+  for line in "${(@f)_OUT}"; do
+    [[ -n $line && $line != 'lane | DONE? | report lines | last modified' ]] || continue
+    local -a parts=("${(@s/| /)line}")
+    _mcp_trim "${parts[1]:-}"; local lname=$REPLY
+    _mcp_trim "${parts[2]:-}"; local done_s=$REPLY
+    _mcp_trim "${parts[3]:-}"; local lines_s=$REPLY
+    _mcp_trim "${parts[4]:-}"; local mod_s=$REPLY
+    [[ -n $lanefilter && $lname != "$lanefilter" ]] && continue
+    local donej=false linesn=0 lanej donejj modj
+    [[ $done_s == yes ]] && donej=true
+    [[ $lines_s == <-> ]] && linesn=$((10#$lines_s))
+    lanej=$(_fefo_json "$lname"); modj=$(_fefo_json "$mod_s")
+    (( first )) || lanes+=','
+    first=0
+    lanes+="{\"lane\":$lanej,\"done\":$donej,\"report_lines\":$linesn,\"modified\":$modj}"
+  done
+  local taskj rootj
+  taskj=$(_fefo_json "$task"); rootj=$(_fefo_json "$root")
+  _T_TEXT="{\"task\":$taskj,\"root\":$rootj,\"lanes\":[$lanes]}"
+}
+
+_mcp_dispatch_call() {
+  _T_ERR=0; _T_TEXT=""
+  if (( _PARAMS_BAD )); then _mcp_tool_error "params must be an object"; return 0; fi
+  if (( _ARG_BAD )); then _mcp_tool_error "arguments must be flat scalars (string/integer/boolean)"; return 0; fi
+  [[ ${_PT[name]:-} == s ]] || { _mcp_tool_error "missing or invalid tool name"; return 0; }
+  case ${_P[name]:-} in
+    graph_query) _mcp_tool_graph_query ;;
+    graph_node) _mcp_tool_graph_node ;;
+    graph_neighbors) _mcp_tool_graph_neighbors ;;
+    vault_status) _mcp_tool_vault_status ;;
+    handoff_status) _mcp_tool_handoff_status ;;
+    *) _mcp_tool_error "unknown tool: ${_P[name]:-}" ;;
+  esac
+}
+
+# ---------- main loop ----------
+typeset -g _line=""
+while IFS= read -r _line || [[ -n $_line ]]; do
+  [[ -z ${_line//[[:space:]]/} ]] && continue
+  if (( ${#_line} > 65536 )); then
+    _mcp_rpc_error null -32700 "parse error: line too long (>64KiB)"
+    continue
+  fi
+  if ! _mcp_parse_line "$_line"; then
+    if (( _MP_ERR == 2 )); then
+      _mcp_rpc_error null -32700 "parse error: unsupported escape (use literal UTF-8 or the fefo CLI)"
+    else
+      _mcp_rpc_error null -32700 "parse error"
+    fi
+    continue
+  fi
+  [[ -n $_IDRAW && $_IDRAW != null ]] || continue
+  case $_METHOD in
+    initialize)
+      pv=${_P[protocolVersion]:-}
+      case $pv in
+        2024-11-05|2025-03-26|2025-06-18|2025-11-25|2026-07-28) ;;
+        *) pv=2025-06-18 ;;
+      esac
+      pvj=$(_fefo_json "$pv")
+      instj=$(_fefo_json "read-only; comece por graph_query, abra path:line; se vault_status=stale, rode fefo vault --changed (MCP nao reconstroi)")
+      print -r -- "{\"jsonrpc\":\"2.0\",\"id\":$_IDRAW,\"result\":{\"protocolVersion\":$pvj,\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"fefo\",\"version\":\"3\"},\"instructions\":$instj}}"
+      ;;
+    ping)
+      print -r -- "{\"jsonrpc\":\"2.0\",\"id\":$_IDRAW,\"result\":{}}"
+      ;;
+    tools/list)
+      print -r -- "{\"jsonrpc\":\"2.0\",\"id\":$_IDRAW,\"result\":{\"tools\":$_TOOLS_JSON}}"
+      ;;
+    tools/call)
+      _mcp_dispatch_call
+      _mcp_tool_text "$_IDRAW" "$_T_TEXT" "$_T_ERR"
+      ;;
+    *)
+      _mcp_rpc_error "$_IDRAW" -32601 "method not found: $_METHOD"
+      ;;
+  esac
+done
+exit 0

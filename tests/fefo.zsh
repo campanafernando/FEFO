@@ -96,7 +96,7 @@ unit_init() {
 }
 
 # ---------- static checks ----------
-for f in $FEFO_ROOT/lib/*.zsh(N) $FEFO_ROOT/bin/fefo; do
+for f in $FEFO_ROOT/lib/*.zsh(N) $FEFO_ROOT/bin/fefo $FEFO_ROOT/bin/fefo-mcp; do
   if [[ -f "$f" ]]; then
     if zsh -n "$f"; then
       ((PASS++)); print "PASS zsh -n ${f#$FEFO_ROOT/}"

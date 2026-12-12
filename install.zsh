@@ -142,7 +142,7 @@ if (( update )); then
     print "fefo: update failed; $target left as it was" >&2
     exit 1
   fi
-  chmod +x "$target/bin/fefo" 2>/dev/null || true
+  chmod +x "$target/bin/fefo" "$target/bin/fefo-mcp" 2>/dev/null || true
   _copy_helper "$target/share/fefo.zsh"
   _copy_helper "$target/share/fefo.sh"
   print "FEFO updated."
@@ -195,7 +195,7 @@ if (( uninstall == 1 )); then
     print "cancelled"
     exit 0
   fi
-  rm -f "$_bin_dir/fefo"
+  rm -f "$_bin_dir/fefo" "$_bin_dir/fefo-mcp"
   _remove_block "$HOME/.zshrc"
   _remove_block "$HOME/.profile"
   # Only a FEFO dir this installer downloaded is removed; a --from checkout never is.
@@ -236,10 +236,11 @@ else
   print -r -- "$FEFO_HOME" > "$marker"
 fi
 
-chmod +x "$FEFO_HOME/bin/fefo" 2>/dev/null || true
+chmod +x "$FEFO_HOME/bin/fefo" "$FEFO_HOME/bin/fefo-mcp" 2>/dev/null || true
 
 mkdir -p "$_bin_dir"
 ln -sf "$FEFO_HOME/bin/fefo" "$_bin_dir/fefo"
+ln -sf "$FEFO_HOME/bin/fefo-mcp" "$_bin_dir/fefo-mcp"
 
 # copy shipped helpers next to the CLI home; shell rc sources THAT copy
 _copy_helper "$FEFO_HOME/share/fefo.zsh"

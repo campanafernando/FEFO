@@ -73,6 +73,7 @@ handoff /var/tmp/x
 browse off
 vault on
 claude off
+fefo-mcp on
 agents none
 model opencode-go/x
 plugin a
@@ -90,6 +91,7 @@ t "parse full manifest (comments, blanks)" 'mf "$ws/.fefo/workspace.zsh"'
 t "comment in quoted workspace" '[[ $FEFO_NAME == "My # WS" ]]'
 t "refresh 2h" '[[ $FEFO_REFRESH == 2h ]]'
 t "free on" '[[ $FEFO_FREE == on ]]'
+t "fefo-mcp on" '[[ $FEFO_FEFO_MCP == 1 ]]'
 t "repo parent attr" '[[ $FEFO_R_PARENT[api] == plat ]]'
 t "repo ref attr" '[[ $FEFO_R_REF[api] == develop ]]'
 t "repo free attr" '[[ $FEFO_R_FREE[api] == zdr ]]'
@@ -112,6 +114,8 @@ t "save no ai-model" '! grep -q "ai-model" "$rt"'
 t "round-trip parse" 'mf "$rt"'
 t "round-trip attrs" '[[ $FEFO_R_PARENT[api] == plat && $FEFO_R_REF[api] == develop && $FEFO_R_FREE[api] == zdr ]]'
 t "round-trip refresh/free" '[[ $FEFO_REFRESH == 2h && $FEFO_FREE == on ]]'
+t "save writes fefo-mcp on" 'grep -qx "fefo-mcp on" "$rt"'
+t "round-trip fefo-mcp" '[[ $FEFO_FEFO_MCP == 1 ]]'
 t "round-trip mcp headers" '[[ ${FEFO_M_HEADERS[plane]} == *"{env:PLANE_TOKEN}"* && ${FEFO_M_HEADERS[plane]} == *X-Request-Id* ]]'
 t "save keeps claude attr" 'grep -q "mcp exclusive .*claude=off" "$rt"'
 t "save keeps mcp attrs" 'grep -q "mcp plane .*oauth=off" "$rt" && grep -q "timeout=5000" "$rt" && grep -q "env=PG_URL=postgres://u:p@h/db" "$rt" && grep -q "timeout=30000" "$rt"'
@@ -128,9 +132,14 @@ printf 'fefo 2\nworkspace X\nrepo a ../a\n' > "$f"
 t "defaults parse" 'mf "$f"'
 t "default refresh 30m" '[[ $FEFO_REFRESH == 30m ]]'
 t "default free zdr" '[[ $FEFO_FREE == zdr ]]'
+t "default fefo-mcp off" '[[ $FEFO_FEFO_MCP == 0 ]]'
 d=$tmp/defaults_saved.zsh
 _fefo_manifest_save "$d"
-t "defaults saved explicitly" 'grep -qx "refresh 30m" "$d" && grep -qx "free zdr" "$d"'
+t "defaults saved explicitly" 'grep -qx "refresh 30m" "$d" && grep -qx "free zdr" "$d" && grep -qx "fefo-mcp off" "$d"'
+printf 'fefo 2\nfefo-mcp on\n' > "$f"
+t "fefo-mcp on explicit" 'mf "$f" && [[ $FEFO_FEFO_MCP == 1 ]]'
+printf 'fefo 2\nfefo-mcp off\n' > "$f"
+t "fefo-mcp off explicit" 'mf "$f" && [[ $FEFO_FEFO_MCP == 0 ]]'
 
 # --- refresh/free validation ---------------------------------------------
 for v in off session 30m 2h; do

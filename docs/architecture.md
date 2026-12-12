@@ -27,6 +27,7 @@ FEFO source                         generated workspace
 | File | Responsibility |
 |---|---|
 | `bin/fefo` | entry point; resolves `FEFO_HOME`, sources `lib/*.zsh`, dispatches |
+| `bin/fefo-mcp` | thin stdio MCP server (`fefo`): 5 read-only graph/vault/handoff tools over `bin/fefo` + generated graph files |
 | `lib/core.zsh` | logging, workspace resolution, emit/check engine, JSON escape, relpath |
 | `lib/manifest.zsh` | DSL parser (never sourced) + canonical writer |
 | `lib/scan.zsh` | nested root scan, repo activity, stack/role/command detection |
@@ -46,7 +47,7 @@ Written by `fefo sync`: `opencode.json`, `AGENTS.md`,
 `docs/vault/federation.md`, `docs/vault/repos/<slug>.md` (generated facts, plus
 a `## Notes` section kept below the
 `<!-- fefo:notes — yours, kept by sync -->` marker),
-`.opencode/bin/mcp` (and `browse-mcp` when browse is on),
+`.opencode/bin/mcp` (and `browse-mcp` when browse is on, `fefo-mcp` when `fefo-mcp` is on),
 `.agents/skills/vault-search/SKILL.md`; with `claude on`: `CLAUDE.md`,
 `.mcp.json`, `.claude/skills/`.
 
@@ -89,6 +90,7 @@ handoff /var/tmp/fefo
 browse on
 vault on
 claude on
+fefo-mcp off
 agents default
 model opencode-go/deepseek-v4.1-flash
 plugin @dietrichgebert/ponytail
@@ -101,7 +103,7 @@ mcp pg local npx -y @modelcontextprotocol/server-postgres '$PG_URL' env=PGSSLMOD
 ```
 
 Defaults: mode cheap, fallback auto, refresh 30m, free zdr, parallel 4,
-handoff `/var/tmp/fefo`, browse on, vault on, claude on, agents default.
+handoff `/var/tmp/fefo`, browse on, vault on, claude on, fefo-mcp off, agents default.
 `_fefo_manifest_save` writes `refresh` and `free` always, and a repo's
 `parent=`, `ref=`, `free=` only when set.
 
@@ -123,6 +125,13 @@ servers that are portable. It never includes `browse` (OpenCode's browser MCP), 
 `{file:PATH}` header (Claude cannot expand it; one warning per sync) and nothing marked `claude=off`. `env=` becomes Claude's `env`, with
 `{env:VAR}` rewritten to `${VAR}`. `.claude/skills/<name>` is a relative symlink to
 `../../.agents/skills/<name>`, so a project adapter that links the same way sees no conflict.
+
+The builtin `fefo` MCP (`fefo-mcp on`, default off) is a thin zsh stdio wrapper: `sync` adds a
+local `fefo` server to `opencode.json` (relative shim), an absolute-path `fefo` entry to
+`.fefo/federation.json` for sessions inside child repos, and the `.opencode/bin/fefo-mcp` shim.
+It exposes only read-only tools (`graph_query`, `graph_node`, `graph_neighbors`, `vault_status`,
+`handoff_status`) over `bin/fefo` and the generated graph files — no daemon, cache or writes,
+and no `.mcp.json` entry. With the flag off, generated files are unchanged.
 
 ## Workspace resolution
 

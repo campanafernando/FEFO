@@ -13,6 +13,7 @@ typeset -g FEFO_HANDOFF=/var/tmp/fefo
 typeset -g FEFO_BROWSE=1
 typeset -g FEFO_VAULT=1
 typeset -g FEFO_CLAUDE=1
+typeset -g FEFO_FEFO_MCP=0
 typeset -g FEFO_AGENTS=default
 typeset -g FEFO_MODEL=""
 typeset -ga FEFO_PLUGINS=()
@@ -35,6 +36,7 @@ _fefo_manifest_reset() {
   FEFO_BROWSE=1
   FEFO_VAULT=1
   FEFO_CLAUDE=1
+  FEFO_FEFO_MCP=0
   FEFO_AGENTS=default
   FEFO_MODEL=""
   FEFO_PLUGINS=()
@@ -119,6 +121,9 @@ _fefo_manifest_parse() {
         ;;
       claude)
         [[ ${words[2]:-} == on ]] && FEFO_CLAUDE=1 || FEFO_CLAUDE=0
+        ;;
+      fefo-mcp)
+        [[ ${words[2]:-} == on ]] && FEFO_FEFO_MCP=1 || FEFO_FEFO_MCP=0
         ;;
       agents)
         FEFO_AGENTS=${words[2]:-default}
@@ -299,6 +304,7 @@ _fefo_manifest_save() {
     if (( FEFO_BROWSE )); then print -r -- "browse on"; else print -r -- "browse off"; fi
     if (( FEFO_VAULT )); then print -r -- "vault on"; else print -r -- "vault off"; fi
     if (( FEFO_CLAUDE )); then print -r -- "claude on"; else print -r -- "claude off"; fi
+    if (( FEFO_FEFO_MCP )); then print -r -- "fefo-mcp on"; else print -r -- "fefo-mcp off"; fi
     print -r -- "agents $FEFO_AGENTS"
     [[ -n $FEFO_MODEL ]] && print -r -- "model ${(q-)FEFO_MODEL}"
     local p

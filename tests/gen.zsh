@@ -257,5 +257,36 @@ fefo sync >/dev/null 2>&1
 t "mcp sync idempotent" 'snap "$ws" | cmp -s - "$tmp/snap_mcp"'
 t "mcp sync --check clean" 'fefo sync --check >/dev/null 2>&1'
 
+# --- builtin fefo MCP: flag off (default) generates nothing new -------------
+ws=$tmp/ws_fmcp_off; mkws "$ws"; cd "$ws"; fefo sync >/dev/null 2>&1
+t "fefo-mcp off: opencode.json no fefo server" '! grep -q "\"fefo\"" opencode.json'
+t "fefo-mcp off: no shim" '[[ ! -e .opencode/bin/fefo-mcp ]]'
+t "fefo-mcp off: AGENTS no MCP block" '! grep -q "graph_query" AGENTS.md'
+t "fefo-mcp off: FEDERATION.md no MCP block" '! grep -q "graph_query" .fefo/FEDERATION.md'
+t "fefo-mcp off: federation.json no mcp key" '! grep -q "\"mcp\"" .fefo/federation.json'
+t "fefo-mcp off: .mcp.json exists" '[[ -f .mcp.json ]]'
+t "fefo-mcp off: .mcp.json no fefo" '! grep -q "\"fefo\"" .mcp.json'
+t "fefo-mcp off: sync --check clean" 'fefo sync --check >/dev/null 2>&1'
+
+# --- builtin fefo MCP: flag on ----------------------------------------------
+ws=$tmp/ws_fmcp_on; mkws "$ws" 'fefo-mcp on'; cd "$ws"; fefo sync >/dev/null 2>&1
+t "fefo-mcp on: opencode.json fefo local" 'grep -Fq "\"fefo\": {\"type\": \"local\", \"command\": [\"zsh\", \".opencode/bin/fefo-mcp\"]}" opencode.json'
+t "fefo-mcp on: opencode.json valid" 'json_ok opencode.json'
+t "fefo-mcp on: federation.json valid" 'json_ok .fefo/federation.json'
+t "fefo-mcp on: federation fefo absolute" 'grep -Fq "\"command\": [\"zsh\", \"$ws/.opencode/bin/fefo-mcp\"]" .fefo/federation.json'
+t "fefo-mcp on: federation only fefo server" '[[ $(grep -c "\"fefo\"" .fefo/federation.json) == 1 ]]'
+t "fefo-mcp on: shim executable" '[[ -x .opencode/bin/fefo-mcp ]]'
+t "fefo-mcp on: shim exports workspace" 'grep -q "FEFO_WORKSPACE" .opencode/bin/fefo-mcp'
+t "fefo-mcp on: shim loads no env.mcp" '! grep -q "env.mcp" .opencode/bin/fefo-mcp'
+t "fefo-mcp on: AGENTS MCP block" 'grep -q "graph_query" AGENTS.md'
+t "fefo-mcp on: AGENTS length" 'nrepos=$(( $(grep -c "^| " AGENTS.md) - 2 )); (( $(wc -l < AGENTS.md) <= 83 + nrepos + 9 ))'
+t "fefo-mcp on: FEDERATION.md MCP line" 'grep -q "graph_query" .fefo/FEDERATION.md'
+t "fefo-mcp on: FEDERATION.md <= 25 lines" '(( $(wc -l < .fefo/FEDERATION.md) <= 25 ))'
+t "fefo-mcp on: .mcp.json no fefo" '! grep -q "\"fefo\"" .mcp.json'
+t "fefo-mcp on: sync --check clean" 'fefo sync --check >/dev/null 2>&1'
+snap "$ws" > "$tmp/snap_fmcp_on"
+fefo sync >/dev/null 2>&1
+t "fefo-mcp on: sync idempotent" 'snap "$ws" | cmp -s - "$tmp/snap_fmcp_on"'
+
 print "PASS=$PASS FAIL=$FAIL"
 [[ $FAIL -eq 0 ]]
