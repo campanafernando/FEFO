@@ -209,6 +209,17 @@ q=$("$FEFO" graph --query 'models.py')
 t 'query matches path' '[[ $q == *$'"'"'symbol\tFarm\t../repos/api/api/models.py:12'"'"'* ]]'
 q=$("$FEFO" graph --query 'NO-SUCH-TERM')
 t 'query no match prints nothing' '[[ -z $q ]]'
+
+# grep -> awk stdin (D5): grep rc1 on no-match must not leak through pipe_fail
+q=$("$FEFO" graph --query 'zzz-no-such-term-xyz' 2>/dev/null); rc=$?
+t 'query no-match rc0 empty under pipe_fail' '[[ $rc == 0 && -z $q ]]'
+q=$("$FEFO" graph --query 'zzz-no-such-term-xyz' --json 2>/dev/null); rc=$?
+t 'query no-match --json rc0 empty under pipe_fail' '[[ $rc == 0 && -z $q ]]'
+q=$("$FEFO" graph --query 'views.py' 2>/dev/null); rc=$?
+t 'query path-only match via grep stdin' '[[ $rc == 0 && $q == $'"'"'route\tGET /farms\t../repos/api/api/views.py:30'"'"' ]]'
+q=$("$FEFO" graph --query 'models.py' --limit 1 --json 2>/dev/null); rc=$?
+EXP_Q_PATH_JSON='{"id":"sym:api:api/models.py#Farm","kind":"symbol","layer":"code","label":"Farm","path":"../repos/api/api/models.py","line":12}'
+t 'query path match --json unchanged' '[[ $rc == 0 && $q == "$EXP_Q_PATH_JSON" ]]'
 q=$("$FEFO" graph --query over)
 ncols=$(print -r -- "${q%%$'\n'*}" | awk -F'\t' '{print NF}')
 t 'query output is 3 columns' '[[ $ncols == 3 ]]'

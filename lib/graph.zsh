@@ -448,7 +448,7 @@ _fefo_graph_query() {  # <term> [limit explain mode kinds layer repo]; mode 0=ts
   local tl=${term:l}
   local kindsawk=""
   [[ -n $kinds ]] && kindsawk=",$kinds,"
-  command grep -iF -- "$term" "$tsv" | command awk -F'\t' -v t="$tl" -v lim="$lim" -v explain="$explain" -v mode="$mode" -v kinds="$kindsawk" -v layerf="$layerf" -v repof="$repof" '
+  { command grep -iF -- "$term" "$tsv" || true; } | command awk -F'\t' -v t="$tl" -v lim="$lim" -v explain="$explain" -v mode="$mode" -v kinds="$kindsawk" -v layerf="$layerf" -v repof="$repof" '
     function better(r1, o1, l1, p1, r2, o2, l2, p2) {
       if (r1 != r2) return r1 < r2
       if (o1 != o2) return o1 < o2
@@ -519,7 +519,7 @@ _fefo_graph_query() {  # <term> [limit explain mode kinds layer repo]; mode 0=ts
           printf("\n")
         }
       }
-    }' "$tsv"
+    }'
   return 0
 }
 
