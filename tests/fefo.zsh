@@ -327,6 +327,7 @@ t "doctor warns opencode below 2.4.5" 'PATH=$tmp/oc-old:$PATH fefo doctor > "$tm
 t "doctor accepts opencode 2.4.5" 'PATH=$tmp/oc-new:$PATH fefo doctor > "$tmp/oc-new.log" 2>&1; ! grep -q "^! opencode .* below the minimum" "$tmp/oc-new.log"'
 t "doctor manifest" 'grep -q "✓ manifest parses" "$tmp/doc.log"'
 t "doctor sync check" 'grep -q "✓ sync --check clean" "$tmp/doc.log"'
+t "doctor fefo-mcp off" 'grep -qx "  fefo-mcp off" "$tmp/doc.log"'
 t "doctor repos table" 'grep -q "^repos:" "$tmp/doc.log" && grep -Eq "^  api \| - \| [^@]+@[0-9a-f]{7} \| (fresh|stale|off|missing|unknown)$" "$tmp/doc.log"'
 t "doctor parent column" 'grep -Eq "^  app \| root \| " "$tmp/doc.log"'
 # absolute repo paths use _fefo_vault_repo_dir, not $ws/$path
@@ -509,6 +510,34 @@ sout=$( ( unset OPENCODE_CONFIG FEFO_WORKSPACE
     printf "%s\n" "${FEFO_WORKSPACE:-none}"
     cd "$2"; _fefo_federation; printf "%s\n" "${FEFO_WORKSPACE:-none}"' _ "$FEFO_ROOT" "$ext" ) )
 t "sh hook follows cd" 'sl=(${(f)sout}); [[ ${#sl} -eq 2 && $sl[1] == "$wsA" && $sl[2] == "$wsB" ]]'
+
+# registry-first (share/fefo.zsh): a registered child resolves to its own
+# workspace, not to an outer ancestor workspace that shadows it
+wsO=$tmp/fed/O/ws; wsI=$tmp/fed/I/ws; wsP=$tmp/fed/P/ws
+mkdir -p "$wsO/app" "$wsO/.fefo" "$wsI/.fefo" "$wsP/.fefo"
+for d in "$wsO" "$wsI" "$wsP"; do : > "$d/.fefo/workspace.zsh"; : > "$d/.fefo/federation.json"; done
+{ regline "$wsO" "$wsO"; regline "$wsO/app" "$wsI"; } >> "$reg"
+zreg=$( ( unset OPENCODE_CONFIG FEFO_WORKSPACE; cd "$wsO/app"
+  zsh -c 'source "$1/share/fefo.zsh"; print -r -- "${FEFO_WORKSPACE:-none}"' _ "$FEFO_ROOT" ) )
+t "zsh hook registry beats ancestor" '[[ $zreg == "$wsI" ]]'
+zp=$( ( unset OPENCODE_CONFIG FEFO_WORKSPACE; cd "$wsP"
+  zsh -c 'source "$1/share/fefo.zsh"; print -r -- "${FEFO_WORKSPACE:-none}"' _ "$FEFO_ROOT" ) )
+t "zsh hook ancestor fallback" '[[ $zp == "$wsP" ]]'
+zenv=$( ( unset OPENCODE_CONFIG FEFO_WORKSPACE
+  zsh -c 'source "$1/share/fefo.zsh"; cd "$2"; export FEFO_WORKSPACE="$3"; _fefo_federation; print -r -- "${FEFO_WORKSPACE:-none}"' _ "$FEFO_ROOT" "$plain" "$wsA" ) )
+t "zsh hook env fallback" '[[ $zenv == "$wsA" ]]'
+
+# doctor fefo-mcp wiring (lib/cmd.zsh): on checks server + prefer-MCP line
+wsM=$tmp/fed/M/ws; newws "$wsM"; mkrepo "$wsM/api" docs
+cd "$wsM"; t "fed mcp init" 'fefo init --yes >/dev/null 2>&1'
+if grep -q '^fefo-mcp' .fefo/workspace.zsh; then sedi 's/^fefo-mcp.*/fefo-mcp on/' .fefo/workspace.zsh; else print -r -- 'fefo-mcp on' >> .fefo/workspace.zsh; fi
+fefo sync >/dev/null 2>&1
+fefo doctor > "$tmp/fed/doctor-mcp.log" 2>&1 || true
+t "doctor fefo-mcp on wiring" 'grep -q "^✓ fefo-mcp on" "$tmp/fed/doctor-mcp.log" && grep -q "^✓ fefo-mcp wiring" "$tmp/fed/doctor-mcp.log"'
+sedi '/graph_query/d' AGENTS.md .fefo/FEDERATION.md
+fefo doctor > "$tmp/fed/doctor-mcp2.log" 2>&1 || true
+t "doctor fefo-mcp wiring incomplete" 'grep -q "fefo-mcp on but wiring incomplete" "$tmp/fed/doctor-mcp2.log"'
+cd "$wsA"
 
 # ---------- integ: needs gen-method/kb-build/kb-graph; run with FEFO_INTEG=1 ----------
 if [[ ${FEFO_INTEG:-0} == 1 ]]; then

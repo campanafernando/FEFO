@@ -783,6 +783,19 @@ _fefo_cmd_doctor() {
         else
           print -r -- "! fefo-mcp on but shim missing — run: fefo sync"
         fi
+        # wiring: server `fefo` in a resolved config + prefer-MCP line present
+        local has_srv=0 has_pref=0 cfgf
+        for cfgf in "$ws/.fefo/federation.json" "$ws/opencode.json"; do
+          [[ -f $cfgf ]] && grep -qs '"fefo"[[:space:]]*:' "$cfgf" && { has_srv=1; break; }
+        done
+        for cfgf in "$ws/AGENTS.md" "$ws/.fefo/FEDERATION.md"; do
+          [[ -f $cfgf ]] && grep -qs 'graph_query' "$cfgf" && { has_pref=1; break; }
+        done
+        if (( has_srv && has_pref )); then
+          print -r -- "✓ fefo-mcp wiring (server fefo + prefer-MCP line)"
+        else
+          print -r -- "! fefo-mcp on but wiring incomplete (server fefo / prefer-MCP line missing) — run: fefo sync"
+        fi
       else
         print -r -- "  fefo-mcp off"
       fi

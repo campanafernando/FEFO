@@ -7,22 +7,19 @@ unalias doit 2>/dev/null
 unalias bng 2>/dev/null
 
 # Federate the workspace of the current directory into OpenCode. Resolution:
-# nearest .fefo/workspace.zsh, explicit FEFO_WORKSPACE, the registry map.
+# the registry map (longest prefix of $PWD), then the nearest
+# .fefo/workspace.zsh, then explicit FEFO_WORKSPACE. The registry wins over
+# the ancestor walk so a workspace nested inside another workspace's tree
+# (or a repo under an outer workspace root) resolves to its own workspace,
+# not to the outer ancestor that shadows it.
 # A value preset before this file loads is never overridden.
 _fefo_federation() {
   emulate -L zsh; setopt local_options extended_glob no_unset
   (( ${_FEFO_SHELL_LOCK:-0} )) && return 0
   local cfg=${XDG_CONFIG_HOME:-$HOME/.config}
   local phys=${PWD:A} d=$PWD ws="" p w best="" bestlen=0
-  while :; do
-    if [[ -f $d/.fefo/workspace.zsh ]]; then ws=$d; break; fi
-    [[ $d == / ]] && break
-    d=${d:h}
-  done
-  if [[ -z $ws && -n ${FEFO_WORKSPACE:-} && ${FEFO_WORKSPACE:A} != ${_FEFO_SHELL_WS:-} ]]; then
-    ws=${FEFO_WORKSPACE:A}
-  fi
-  if [[ -z $ws && -r $cfg/fefo/workspaces ]]; then    while IFS=$'\t' read -r p w || [[ -n ${p:-} ]]; do
+  if [[ -r $cfg/fefo/workspaces ]]; then
+    while IFS=$'\t' read -r p w || [[ -n ${p:-} ]]; do
       [[ -n ${w:-} ]] || continue
       p=${p:A}
       [[ $PWD == "$p" || $PWD == "$p"/* || $phys == "$p" || $phys == "$p"/* ]] || continue
@@ -31,6 +28,16 @@ _fefo_federation() {
       bestlen=${#p}
     done < "$cfg/fefo/workspaces"
     [[ -n $best ]] && ws=$best
+  fi
+  if [[ -z $ws ]]; then
+    while :; do
+      if [[ -f $d/.fefo/workspace.zsh ]]; then ws=$d; break; fi
+      [[ $d == / ]] && break
+      d=${d:h}
+    done
+  fi
+  if [[ -z $ws && -n ${FEFO_WORKSPACE:-} && ${FEFO_WORKSPACE:A} != ${_FEFO_SHELL_WS:-} ]]; then
+    ws=${FEFO_WORKSPACE:A}
   fi
   local target=""
   [[ -n $ws && -f $ws/.fefo/federation.json ]] && target=$ws/.fefo/federation.json

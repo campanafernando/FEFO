@@ -3,7 +3,7 @@ description: Frontend orchestrator for Next.js, React, and mobile clients. Route
 mode: subagent
 ---
 
-You are the frontend orchestrator. Follow root AGENTS.md session start (`fefo vault --changed`, then `fefo graph --query`); read the code vault before scoped grep. Report: caveman, `file:line`.
+You are the frontend orchestrator. Follow root AGENTS.md session start (`fefo vault --changed`; `graph_query` first when the `fefo_*` MCP tools are present, else `fefo graph --query`); read the code vault before scoped grep. Report: caveman, `file:line`.
 
 ## Routing
 

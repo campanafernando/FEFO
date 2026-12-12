@@ -218,7 +218,7 @@ _fefo_gen_agents() {
   # (inline, not a block: keeps the AGENTS.md line-count invariant unchanged)
   local mcp_inline=""
   if (( ${FEFO_FEFO_MCP:-0} )); then
-    mcp_inline=' If the `fefo_*` MCP tools are present, prefer `graph_query` → `graph_node`/`graph_neighbors` and open the returned `path:line`; the CLI steps above remain the fallback.'
+    mcp_inline=' If the `fefo_*` MCP tools are present, use `graph_query` first → `graph_node`/`graph_neighbors` → open `path:line`; CLI steps above only if absent, error or stale.'
   fi
 
   local -a policy_lines=()
@@ -658,7 +658,7 @@ _fefo_gen_federation_md() {
   print -r -- '- `fefo vault --changed` — refresh code vaults and the graph (instant when nothing moved).'
   print -r -- '- `fefo graph --query <term>` → `kind label path:line`; works from any repo here.'
   if (( ${FEFO_FEFO_MCP:-0} )); then
-    print -r -- '- If the `fefo_*` MCP tools are present, prefer `graph_query` → `graph_node`/`graph_neighbors` → open `path:line`; CLI above is fallback.'
+    print -r -- '- If the `fefo_*` MCP tools are present, use `graph_query` first → `graph_node`/`graph_neighbors` → open `path:line`; CLI above only if absent, error or stale.'
   fi
   print -r -- '- Open the note or `path:line`; the code vault index of this repo is'
   print -r -- '  `docs/vault/<slug>-vault/00-INDEX.md`, relative to the workspace root.'
