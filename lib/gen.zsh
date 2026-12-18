@@ -218,7 +218,7 @@ _fefo_gen_agents() {
   # (inline, not a block: keeps the AGENTS.md line-count invariant unchanged)
   local mcp_inline=""
   if (( ${FEFO_FEFO_MCP:-0} )); then
-    mcp_inline=' If the `fefo_*` MCP tools are present, use `graph_query` first → `graph_node`/`graph_neighbors` → open `path:line`; CLI steps above only if absent, error or stale.'
+    mcp_inline=' If the `fefo_*` MCP tools are present: call `tools.fefo.vault_status` first; if a repo vault is stale run `fefo vault --changed` (the MCP is read-only), then `graph_query` → `graph_node`/`graph_neighbors` → open `path:line`; use `handoff_status` for task lanes. CLI steps above only if absent, error or stale.'
   fi
 
   local -a policy_lines=()
